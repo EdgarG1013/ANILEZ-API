@@ -3,6 +3,9 @@
 /node_modules
 /build
 
+# Prisma: el cliente se genera en node_modules con `prisma generate`
+/prisma/generated
+
 # zzz
 .agents
 docs

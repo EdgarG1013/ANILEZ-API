@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
 import { AutenticacionService } from './autenticacion.service.js';
+import { TokenCorreoService } from './token-correo.service.js';
 
 process.env.JWT_SECRET = 'jwt-de-prueba';
 
@@ -28,8 +29,10 @@ function crearServicio() {
     enviarCorreoCambioCorreo: vi.fn(),
   };
   const jwt = new JwtService({ secret: process.env.JWT_SECRET, signOptions: { expiresIn: '7d' } });
-  const config = { get: (k: string) => (k === 'SUPABASE_URL' ? 'http://localhost:54321' : 'clave') };
-  const servicio = new AutenticacionService(prisma as never, jwt, correo as never, config as never);
+  const config = { get: (k: string) => (k === 'JWT_SECRET' ? 'jwt-de-prueba' : undefined) };
+  const tokenCorreo = new TokenCorreoService(config as never);
+  const supabase = { buckets: { avatars: 'avatars' }, eliminarPorUrl: vi.fn() };
+  const servicio = new AutenticacionService(prisma as never, jwt, correo as never, tokenCorreo, supabase as never);
   return { servicio, prisma, correo, jwt };
 }
 

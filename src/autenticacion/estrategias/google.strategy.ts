@@ -1,14 +1,16 @@
 import { Strategy, VerifyCallback } from 'passport-google-oauth20';
 import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
+import { ConfigService } from '@nestjs/config';
+import type { Entorno } from '../../config/entorno.js';
 
 @Injectable()
 export class GoogleEstrategia extends PassportStrategy(Strategy, 'google') {
-  constructor() {
+  constructor(config: ConfigService<Entorno, true>) {
     super({
-      clientID: process.env.GOOGLE_CLIENT_ID!,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-      callbackURL: `${process.env.BACKEND_URL || 'http://localhost:8000/api'}/auth/google/callback`,
+      clientID: config.get('GOOGLE_CLIENT_ID', { infer: true }),
+      clientSecret: config.get('GOOGLE_CLIENT_SECRET', { infer: true }),
+      callbackURL: `${config.get('BACKEND_URL', { infer: true })}/auth/google/callback`,
       scope: ['email', 'profile'],
     });
   }

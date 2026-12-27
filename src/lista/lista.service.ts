@@ -1,9 +1,8 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { Prisma } from '@prisma/client';
 import axios from 'axios';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SupabaseService } from '../supabase/supabase.service.js';
 import { CrearListaDto } from './dto/crear-lista.dto.js';
 import { ActualizarListaDto } from './dto/actualizar-lista.dto.js';
 
@@ -12,18 +11,12 @@ const JIKAN_BASE = 'https://api.tenrai.org/v1';
 
 @Injectable()
 export class ListaService {
-  private supabase: SupabaseClient;
   private readonly logger = new Logger(ListaService.name);
 
   constructor(
     private prisma: PrismaService,
-    private config: ConfigService,
-  ) {
-    this.supabase = createClient(
-      this.config.get<string>('SUPABASE_URL')!,
-      this.config.get<string>('SUPABASE_SERVICE_ROLE_KEY')!,
-    );
-  }
+    private supabase: SupabaseService,
+  ) {}
 
   /**
    * Obtener todas las listas del usuario, opcionalmente filtradas por medio
@@ -219,10 +212,10 @@ export class ListaService {
 
         // Extraer la ruta del archivo de la URL
         const urlParts = recurso.urlSupabase.split('/');
-        const bucketIndex = urlParts.indexOf('imagenes-anime');
+        const bucketIndex = urlParts.indexOf(this.supabase.buckets.imagenes);
         if (bucketIndex !== -1) {
           const filePath = urlParts.slice(bucketIndex + 1).join('/');
-          await this.supabase.storage.from('imagenes-anime').remove([filePath]);
+          await this.supabase.storage(this.supabase.buckets.imagenes).remove([filePath]);
         }
       }
     } catch (err: unknown) {
@@ -231,7 +224,7 @@ export class ListaService {
 
     await this.prisma.lista.delete({ where: { id: listaId } });
 
-    return { mensaje: 'Entrada eliminada' };
+    return { ok: true, mensaje: 'Entrada eliminada' };
   }
 
   /**
@@ -284,8 +277,7 @@ export class ListaService {
     // Subir a Supabase Storage
     const filePath = `${medio}/${tenraiId}.${extension}`;
 
-    const { error: uploadError } = await this.supabase.storage
-      .from('imagenes-anime')
+    const { error: uploadError } = await this.supabase.storage(this.supabase.buckets.imagenes)
       .upload(filePath, buffer, {
         contentType,
         upsert: true,
@@ -296,8 +288,7 @@ export class ListaService {
     }
 
     // Obtener URL pública
-    const { data: urlData } = this.supabase.storage
-      .from('imagenes-anime')
+    const { data: urlData } = this.supabase.storage(this.supabase.buckets.imagenes)
       .getPublicUrl(filePath);
 
     const urlSupabase = urlData.publicUrl;

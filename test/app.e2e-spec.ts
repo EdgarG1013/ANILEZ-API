@@ -1,21 +1,27 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 
-// Variables mínimas para que los módulos arranquen sin servicios reales
+// Configuración completa y ficticia: el test no depende del .env local (process.env tiene prioridad)
 Object.assign(process.env, {
+  DATABASE_URL: 'postgresql://usuario:clave@localhost:5432/anilez',
+  SUPABASE_URL: 'http://localhost:54321',
+  SUPABASE_SERVICE_ROLE_KEY: 'x',
   JWT_SECRET: 'jwt-e2e',
   GOOGLE_CLIENT_ID: 'x',
   GOOGLE_CLIENT_SECRET: 'x',
   DISCORD_CLIENT_ID: 'x',
   DISCORD_CLIENT_SECRET: 'x',
-  SUPABASE_URL: 'http://localhost:54321',
-  SUPABASE_SERVICE_ROLE_KEY: 'x',
+  MAIL_HOST: 'localhost',
+  MAIL_USERNAME: 'x',
+  MAIL_PASSWORD: 'x',
+  FRONTEND_URL: 'http://localhost:3000',
 });
 
 const { AppModule } = await import('../src/app.module.js');
 const { PrismaService } = await import('../src/prisma/prisma.service.js');
+const { validarEntorno } = await import('../src/config/entorno.js');
 
 describe('API (e2e, base de datos simulada)', () => {
   let app: INestApplication;
@@ -32,14 +38,9 @@ describe('API (e2e, base de datos simulada)', () => {
       .useValue(prismaFalso)
       .compile();
 
+    // Pipe, interceptor, filtro y Cache-Control vienen de AppModule; aquí solo el prefijo, como en main.ts
     app = moduleRef.createNestApplication();
-    // Mismo pipeline que src/main.ts
-    app.use((_req: unknown, res: { setHeader: (k: string, v: string) => void }, next: () => void) => {
-      res.setHeader('Cache-Control', 'private, no-store');
-      next();
-    });
-    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
-    app.setGlobalPrefix('api');
+    app.setGlobalPrefix('/api');
     await app.init();
   });
 
@@ -47,8 +48,9 @@ describe('API (e2e, base de datos simulada)', () => {
     await app?.close();
   });
 
-  it('las rutas protegidas exigen token', async () => {
-    await request(app.getHttpServer()).get('/api/auth/perfil').expect(401);
+  it('las rutas protegidas exigen token y responden con el formato de error', async () => {
+    const res = await request(app.getHttpServer()).get('/api/auth/perfil').expect(401);
+    expect(res.body).toEqual({ ok: false, statusCode: 401, mensaje: 'Debes iniciar sesión para continuar.' });
     await request(app.getHttpServer()).get('/api/lista').expect(401);
   });
 
@@ -57,20 +59,42 @@ describe('API (e2e, base de datos simulada)', () => {
     expect(res.headers['cache-control']).toBe('private, no-store');
   });
 
-  it('valida el body de iniciar sesión', async () => {
-    await request(app.getHttpServer())
+  it('los errores de validación traen el mensaje y la lista de errores', async () => {
+    const res = await request(app.getHttpServer())
       .post('/api/auth/iniciar-sesion')
       .send({ correo: 'no-es-correo' })
       .expect(400);
+    expect(res.body.ok).toBe(false);
+    expect(typeof res.body.mensaje).toBe('string');
+    expect(res.body.errores.length).toBeGreaterThan(0);
   });
 
-  it('aplica rate limit al login', async () => {
+  it('una ruta inexistente responde 404 en español', async () => {
+    const res = await request(app.getHttpServer()).get('/api/no-existe').expect(404);
+    expect(res.body).toMatchObject({ ok: false, mensaje: 'Ruta no encontrada.' });
+  });
+
+  it('aplica rate limit al login con mensaje en español', async () => {
     const intentos = Array.from({ length: 12 }, () =>
       request(app.getHttpServer())
         .post('/api/auth/iniciar-sesion')
         .send({ correo: 'ana@correo.com', password: 'x' }),
     );
-    const estados = (await Promise.all(intentos)).map(r => r.status);
-    expect(estados).toContain(429);
+    const respuestas = await Promise.all(intentos);
+    const limitada = respuestas.find((r) => r.status === 429);
+    expect(limitada?.body.mensaje).toMatch(/Demasiados intentos/);
+  });
+});
+
+describe('validarEntorno', () => {
+  it('falla al arrancar si falta una variable obligatoria y dice cuál', () => {
+    expect(() => validarEntorno({ ...process.env, JWT_SECRET: '' })).toThrow(/JWT_SECRET/);
+  });
+
+  it('aplica valores por defecto y convierte números', () => {
+    const entorno = validarEntorno({ ...process.env, PORT: '9000', MAIL_PORT: undefined });
+    expect(entorno.PORT).toBe(9000);
+    expect(entorno.MAIL_PORT).toBe(587);
+    expect(entorno.SUPABASE_STORAGE_BUCKET_AVATAR).toBe('avatars');
   });
 });

@@ -1,94 +1,87 @@
+import { NestFactory } from '@nestjs/core';
+import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { AppModule } from './app.module.js';
+import type { Entorno } from './config/entorno.js';
+
+const logger = new Logger('Bootstrap');
+
 process.on('unhandledRejection', (reason) => {
-  console.error('[UNHANDLED REJECTION]', reason);
+  logger.error(`Promesa rechazada sin manejar: ${String(reason)}`);
 });
 process.on('uncaughtException', (err) => {
-  console.error('[UNCAUGHT EXCEPTION]', err);
+  logger.error(`Excepción no capturada: ${err.message}`, err.stack);
 });
 
+// La validación, el formato de respuesta, el filtro de errores y el Cache-Control
+// por defecto se registran en AppModule. Aquí solo va lo propio del servidor HTTP.
+async function crearApp(): Promise<NestExpressApplication> {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const config = app.get<ConfigService<Entorno, true>>(ConfigService);
 
-import { NestFactory } from '@nestjs/core';
-import { NestExpressApplication } from '@nestjs/platform-express';
-import { ValidationPipe } from '@nestjs/common';
-import { AppModule } from './app.module.js';
+  const origenesPermitidos = [
+    config.get('FRONTEND_URL', { infer: true }), // dominio propio (anilez.site)
+    'https://anilez.site',
+    'https://www.anilez.site',
+    'https://anilez.vercel.app',
+    'http://localhost:5173', // Vite dev
+    'http://localhost:3000',
+  ];
 
-let app: NestExpressApplication;
+  app.enableCors({
+    origin: (origin, callback) => {
+      // Permitir requests sin origin (Postman, server-to-server)
+      callback(null, !origin || origenesPermitidos.includes(origin));
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    exposedHeaders: ['X-Total-Count'],
+    maxAge: 86400,
+  });
 
-async function createApp(): Promise<NestExpressApplication> {
-  if (!app) {
-    app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Vercel pone la IP real del cliente en X-Forwarded-For: necesario para el rate limit por IP
+  app.set('trust proxy', 1);
 
-    // CORS — orígenes permitidos
-    const allowedOrigins = [
-      process.env.FRONTEND_URL,       // dominio propio (anilez.site)
-      'https://anilez.site',          // fallback explícito
-      'http://localhost:5173',        // Vite dev
-      'http://localhost:3000',
-      'https://anilez.vercel.app',       // alternativo
-    ].filter(Boolean) as string[];
+  // Con barra inicial: con 'api' a secas, Express 5 no monta el manejador 404 de Nest bajo el
+  // prefijo y las rutas inexistentes devolvían el HTML por defecto de Express en vez de JSON.
+  app.setGlobalPrefix('/api');
 
-    app.enableCors({
-      origin: (origin, callback) => {
-        // Permitir requests sin origin (Postman, server-to-server)
-        if (!origin || allowedOrigins.includes(origin)) {
-          callback(null, true);
-        } else {
-          callback(null, false);
-        }
-      },
-      credentials: true,
-      methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
-      exposedHeaders: ['X-Total-Count'],
-      maxAge: 86400,
-    });
-
-    // Validación global
-    app.useGlobalPipes(
-      new ValidationPipe({
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        transform: true,
-      }),
-    );
-
-    // Vercel pone la IP real del cliente en X-Forwarded-For: necesario para el rate limit por IP
-    app.set('trust proxy', 1);
-
-    // Por defecto NADA se cachea: las respuestas de /lista, /grupo y /auth son privadas.
-    // Los endpoints públicos del catálogo sobrescriben esto con @Header('Cache-Control', ...).
-    app.use((_req: unknown, res: { setHeader: (k: string, v: string) => void }, next: () => void) => {
-      res.setHeader('Cache-Control', 'private, no-store');
-      next();
-    });
-
-    // Prefijo global
-    app.setGlobalPrefix('api');
-
-    await app.init(); // ← AGREGAR ESTO, antes de return
-    
-  }
+  await app.init();
   return app;
 }
 
+// Se memoriza la promesa (no la app ya creada) para que dos peticiones simultáneas
+// durante el arranque en frío no levanten dos instancias.
+let appPromesa: Promise<NestExpressApplication> | undefined;
+const obtenerApp = () => (appPromesa ??= crearApp());
+
 // ─── Handler para Vercel Serverless ──────────────────────────────────────────
-export default async function handler(req: any, res: any) {
-  const nestApp = await createApp();
-  const expressApp = nestApp.getHttpAdapter().getInstance();
+export default async function handler(req: IncomingMessage, res: ServerResponse) {
+  const app = await obtenerApp();
+  const express = app.getHttpAdapter().getInstance();
 
   return new Promise<void>((resolve, reject) => {
     res.on('finish', () => resolve());
     res.on('close', () => resolve());
-    res.on('error', (err: any) => {
-      console.error('[HANDLER] response error', err);
-      reject(err);
-    });
-    expressApp(req, res);
+    res.on('error', (err) => reject(err));
+    express(req, res);
   });
 }
 
 // ─── Desarrollo local ───────────────────────────────────────────────────────
-if (!process.env.VERCEL) {
-  createApp().then((nestApp) =>
-    nestApp.listen(process.env.PORT ?? 8000),
-  );
-}
+// En Vercel no se escucha en un puerto: la plataforma invoca `handler`.
+obtenerApp()
+  .then(async (app) => {
+    const config = app.get<ConfigService<Entorno, true>>(ConfigService);
+    if (config.get('VERCEL', { infer: true })) return;
+    const puerto = config.get('PORT', { infer: true });
+    await app.listen(puerto);
+    logger.log(`API escuchando en http://localhost:${puerto}/api`);
+  })
+  .catch((err: Error) => {
+    logger.error(err.message);
+    process.exitCode = 1;
+  });

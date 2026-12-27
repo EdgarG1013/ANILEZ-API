@@ -9,12 +9,12 @@ import {
   Logger,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CorreoService } from './correo.service.js';
+import { TokenCorreoService } from './token-correo.service.js';
+import { SupabaseService } from '../supabase/supabase.service.js';
 import { RegistrarDto } from './dto/registrar.dto.js';
 import { IniciarSesionDto } from './dto/iniciar-sesion.dto.js';
 import { OlvidarContrasenaDto } from './dto/olvidar-contrasena.dto.js';
@@ -26,7 +26,7 @@ import { CambiarContrasenaDto } from './dto/cambiar-contrasena.dto.js';
 import { EstablecerContrasenaDto } from './dto/establecer-contrasena.dto.js';
 import { EliminarCuentaDto } from './dto/eliminar-cuenta.dto.js';
 import type { JwtPayload, UsuarioAutenticado } from './estrategias/jwt.strategy.js';
-import { hashToken, unhashToken, type PropositoToken } from './utils/token.util.js';
+import type { PropositoToken } from './utils/token.util.js';
 import type { ImagenValidada } from '../compartido/imagen.util.js';
 
 // Vigencia del enlace de restablecimiento (el correo dice "1 hora")
@@ -43,20 +43,15 @@ type UsuarioParaToken = { id: string; correo: string; sesion_version: number };
 
 @Injectable()
 export class AutenticacionService {
-  private supabase: SupabaseClient;
   private readonly logger = new Logger(AutenticacionService.name);
 
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
     private correoService: CorreoService,
-    private config: ConfigService,
-  ) {
-    this.supabase = createClient(
-      this.config.get<string>('SUPABASE_URL')!,
-      this.config.get<string>('SUPABASE_SERVICE_ROLE_KEY')!,
-    );
-  }
+    private tokenCorreo: TokenCorreoService,
+    private supabase: SupabaseService,
+  ) {}
 
   // ─── Helpers ───────────────────────────────────────────────────────────────
 
@@ -73,7 +68,7 @@ export class AutenticacionService {
   /** Traduce el error genérico del token de correo a un 400 (antes se convertía en 500) */
   private leerTokenCorreo(token: string, proposito: PropositoToken): string {
     try {
-      return unhashToken(token, proposito);
+      return this.tokenCorreo.leer(token, proposito);
     } catch {
       throw new BadRequestException('El enlace es inválido o ya expiró. Solicita uno nuevo.');
     }
@@ -127,7 +122,7 @@ export class AutenticacionService {
       await this.correoService.enviarCorreoVerificacion(
         usuario.correo,
         usuario.nombre,
-        hashToken(usuario.correo, 'verificar-email'),
+        this.tokenCorreo.generar(usuario.correo, 'verificar-email'),
       );
     } catch (err) {
       // El usuario queda registrado; puede pedir el reenvío más tarde
@@ -459,25 +454,16 @@ export class AutenticacionService {
 
     return {
       ok: true,
-      preferencias,
+      mensaje: 'Preferencias actualizadas',
+      data: preferencias,
     };
   }
 
   // ============================================================
   // SUBIR AVATAR
   // ============================================================
-  private async eliminarAvatarDeStorage(avatarUrl: string | null) {
-    if (!avatarUrl) return;
-    try {
-      const urlParts = avatarUrl.split('?')[0].split('/');
-      const bucketIndex = urlParts.indexOf('avatars');
-      if (bucketIndex !== -1) {
-        const filePath = urlParts.slice(bucketIndex + 1).join('/');
-        await this.supabase.storage.from('avatars').remove([filePath]);
-      }
-    } catch {
-      // Ignorar errores al eliminar el avatar anterior
-    }
+  private eliminarAvatarDeStorage(avatarUrl: string | null) {
+    return this.supabase.eliminarPorUrl(this.supabase.buckets.avatars, avatarUrl);
   }
 
   async subirAvatar(usuarioId: string, imagen: ImagenValidada) {
@@ -487,8 +473,9 @@ export class AutenticacionService {
     // La extensión sale del contenido real del archivo, nunca del nombre que manda el cliente
     const filePath = `${usuarioId}.${imagen.extension}`;
 
-    const { error: uploadError } = await this.supabase.storage
-      .from('avatars')
+    const bucket = this.supabase.buckets.avatars;
+    const { error: uploadError } = await this.supabase
+      .storage(bucket)
       .upload(filePath, imagen.buffer, {
         contentType: imagen.contentType,
         upsert: true,
@@ -499,9 +486,7 @@ export class AutenticacionService {
       throw new InternalServerErrorException('No se pudo subir la foto de perfil');
     }
 
-    const { data: urlData } = this.supabase.storage
-      .from('avatars')
-      .getPublicUrl(filePath);
+    const { data: urlData } = this.supabase.storage(bucket).getPublicUrl(filePath);
 
     const avatarUrl = urlData.publicUrl;
 
@@ -512,7 +497,8 @@ export class AutenticacionService {
 
     return {
       ok: true,
-      avatar: `${avatarUrl}?t=${Date.now()}`,
+      mensaje: 'Foto de perfil actualizada',
+      data: { avatar: `${avatarUrl}?t=${Date.now()}` },
     };
   }
 
@@ -581,7 +567,7 @@ export class AutenticacionService {
       await this.correoService.enviarCorreoCambioCorreo(
         dto.nuevoCorreo,
         usuario.nombre,
-        hashToken(dto.nuevoCorreo, 'cambio-correo'),
+        this.tokenCorreo.generar(dto.nuevoCorreo, 'cambio-correo'),
       );
     } catch (err) {
       // Si falla el envío, igual dejamos el correo pendiente

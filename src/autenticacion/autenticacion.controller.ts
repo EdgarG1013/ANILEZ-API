@@ -17,6 +17,8 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Response } from 'express';
+import { ConfigService } from '@nestjs/config';
+import type { Entorno } from '../config/entorno.js';
 import { AutenticacionService } from './autenticacion.service.js';
 import { RegistrarDto } from './dto/registrar.dto.js';
 import { IniciarSesionDto } from './dto/iniciar-sesion.dto.js';
@@ -46,7 +48,10 @@ const MODERADO = { default: { limit: 10, ttl: MINUTO } };
 @Controller('auth')
 @UseGuards(ThrottlerGuard)
 export class AutenticacionController {
-  constructor(private readonly autenticacionService: AutenticacionService) {}
+  constructor(
+    private readonly autenticacionService: AutenticacionService,
+    private readonly config: ConfigService<Entorno, true>,
+  ) {}
 
   // ============================================================
   // ENDPOINTS TRADICIONALES
@@ -216,7 +221,7 @@ export class AutenticacionController {
     },
     res: Response,
   ) {
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const frontendUrl = this.config.get('FRONTEND_URL', { infer: true });
     try {
       const usuario = await this.autenticacionService.loginConProveedor({ provider, ...perfil });
       const codigo = this.autenticacionService.generarCodigoOAuth(usuario);

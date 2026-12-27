@@ -1,21 +1,27 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
+import type { Entorno } from '../config/entorno.js';
 
 @Injectable()
 export class CorreoService {
   private transporter: nodemailer.Transporter;
   private readonly logger = new Logger(CorreoService.name);
+  private readonly frontendUrl: string;
+  private readonly remitente: string;
 
-  constructor() {
+  constructor(config: ConfigService<Entorno, true>) {
     this.transporter = nodemailer.createTransport({
-      host: process.env.MAIL_HOST,
-      port: Number(process.env.MAIL_PORT) || 587,
+      host: config.get('MAIL_HOST', { infer: true }),
+      port: config.get('MAIL_PORT', { infer: true }),
       secure: false,
       auth: {
-        user: process.env.MAIL_USERNAME,
-        pass: process.env.MAIL_PASSWORD,
+        user: config.get('MAIL_USERNAME', { infer: true }),
+        pass: config.get('MAIL_PASSWORD', { infer: true }),
       },
     });
+    this.frontendUrl = config.get('FRONTEND_URL', { infer: true });
+    this.remitente = `"ANILEZ" <${config.get('MAIL_FROM_ADDRESS', { infer: true }) ?? config.get('MAIL_USERNAME', { infer: true })}>`;
   }
 
   async enviarCorreoVerificacion(
@@ -23,12 +29,12 @@ export class CorreoService {
     nombre: string,
     token: string,
   ): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const frontendUrl = this.frontendUrl;
     const verificationUrl = `${frontendUrl}/verificar-email?token=${token}`;
 
     try {
       await this.transporter.sendMail({
-        from: `"ANILEZ" <${process.env.MAIL_FROM_ADDRESS || process.env.MAIL_USERNAME}>`,
+        from: this.remitente,
         to: correo,
         subject: 'Verifica tu correo electrónico - ANILEZ',
         html: `
@@ -141,12 +147,12 @@ export class CorreoService {
     nombre: string,
     token: string,
   ): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const frontendUrl = this.frontendUrl;
     const resetUrl = `${frontendUrl}/restablecer-password?token=${token}&correo=${encodeURIComponent(correo)}`;
 
     try {
       await this.transporter.sendMail({
-        from: `"ANILEZ" <${process.env.MAIL_FROM_ADDRESS || process.env.MAIL_USERNAME}>`,
+        from: this.remitente,
         to: correo,
         subject: 'Restablece tu contraseña - ANILEZ',
         html: `
@@ -270,12 +276,12 @@ export class CorreoService {
     nombre: string,
     token: string,
   ): Promise<void> {
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+    const frontendUrl = this.frontendUrl;
     const verificationUrl = `${frontendUrl}/verificar-email?token=${token}&tipo=cambio-correo`;
 
     try {
       await this.transporter.sendMail({
-        from: `"ANILEZ" <${process.env.MAIL_FROM_ADDRESS || process.env.MAIL_USERNAME}>`,
+        from: this.remitente,
         to: correo,
         subject: 'Confirma tu nuevo correo electrónico - ANILEZ',
         html: `

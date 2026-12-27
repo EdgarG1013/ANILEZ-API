@@ -4,7 +4,10 @@ generator client {
 
 datasource db {
   provider  = "postgresql"
+  // Conexión de la app (pooler de Supabase)
   url       = env("DATABASE_URL")
+  // Conexión directa, usada por `prisma migrate`
+  directUrl = env("DIRECT_URL")
 }
 
 // ============================================================
