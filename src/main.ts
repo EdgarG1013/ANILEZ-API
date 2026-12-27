@@ -23,7 +23,7 @@ async function createApp(): Promise<NestExpressApplication> {
       'https://anilez.site',          // fallback explícito
       'http://localhost:5173',        // Vite dev
       'http://localhost:3000',
-      'http://anilez.vercel.app',        // alternativo
+      'https://anilez.vercel.app',       // alternativo
     ].filter(Boolean) as string[];
 
     app.enableCors({
@@ -51,6 +51,16 @@ async function createApp(): Promise<NestExpressApplication> {
       }),
     );
 
+    // Vercel pone la IP real del cliente en X-Forwarded-For: necesario para el rate limit por IP
+    app.set('trust proxy', 1);
+
+    // Por defecto NADA se cachea: las respuestas de /lista, /grupo y /auth son privadas.
+    // Los endpoints públicos del catálogo sobrescriben esto con @Header('Cache-Control', ...).
+    app.use((_req: unknown, res: { setHeader: (k: string, v: string) => void }, next: () => void) => {
+      res.setHeader('Cache-Control', 'private, no-store');
+      next();
+    });
+
     // Prefijo global
     app.setGlobalPrefix('api');
 
@@ -62,20 +72,12 @@ async function createApp(): Promise<NestExpressApplication> {
 
 // ─── Handler para Vercel Serverless ──────────────────────────────────────────
 export default async function handler(req: any, res: any) {
-  console.log('[HANDLER] incoming', req.method, req.url);
   const nestApp = await createApp();
-  console.log('[HANDLER] app ready, dispatching to express');
   const expressApp = nestApp.getHttpAdapter().getInstance();
 
   return new Promise<void>((resolve, reject) => {
-    res.on('finish', () => {
-      console.log('[HANDLER] response finished with status', res.statusCode);
-      resolve();
-    });
-    res.on('close', () => {
-      console.log('[HANDLER] response closed, statusCode', res.statusCode);
-      resolve();
-    });
+    res.on('finish', () => resolve());
+    res.on('close', () => resolve());
     res.on('error', (err: any) => {
       console.error('[HANDLER] response error', err);
       reject(err);

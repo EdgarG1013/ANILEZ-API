@@ -197,13 +197,26 @@ export class ListaService {
       throw new HttpException('Entrada no encontrada', HttpStatus.NOT_FOUND);
     }
 
-    // Eliminar imágenes de Storage
+    // Eliminar imágenes de Storage.
+    // La ruta es `${medio}/${tenraiId}.ext`, compartida por TODOS los usuarios que tienen ese
+    // título (en listas y en listas externas de grupos). Solo se borra el archivo si nadie más
+    // lo referencia; si no, a los demás usuarios se les rompería la imagen.
     try {
       const recursos = await this.prisma.recursos_multimedia.findMany({
         where: { listaId },
       });
 
       for (const recurso of recursos) {
+        const [otrasListas, otrosExternos] = await Promise.all([
+          this.prisma.recursos_multimedia.count({
+            where: { urlSupabase: recurso.urlSupabase, listaId: { not: listaId } },
+          }),
+          this.prisma.recurso_multimedia_externo.count({
+            where: { urlSupabase: recurso.urlSupabase },
+          }),
+        ]);
+        if (otrasListas + otrosExternos > 0) continue;
+
         // Extraer la ruta del archivo de la URL
         const urlParts = recurso.urlSupabase.split('/');
         const bucketIndex = urlParts.indexOf('imagenes-anime');

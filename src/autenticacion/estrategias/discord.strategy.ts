@@ -19,7 +19,7 @@ export class DiscordEstrategia extends PassportStrategy(Strategy, 'discord') {
     profile: any,
     done: (err: any, user?: any) => void,
   ) {
-    const { id, username, email, avatar } = profile;
+    const { id, username, email, avatar, verified } = profile;
 
     const avatarUrl = avatar
       ? `https://cdn.discordapp.com/avatars/${id}/${avatar}.png`
@@ -28,6 +28,8 @@ export class DiscordEstrategia extends PassportStrategy(Strategy, 'discord') {
     done(null, {
       providerId: id,
       email: email ?? null,
+      // Discord permite correos sin verificar: solo se confía en el correo si verified === true
+      emailVerificado: verified === true,
       nombre: username,
       avatar: avatarUrl,
     });

@@ -106,7 +106,7 @@ export class CatalogoController {
   // ─── GET /api/catalogo/hero ──────────────────────────────────────────────
 
   @Get('hero')
-  @Header('Cache-Control', 'public, max-age=0, s-maxage=3600, stale-while-revalidate=7200')
+  @Header('Cache-Control', 'public, max-age=0, s-maxage=28800, stale-while-revalidate=86400')
   async hero() {
     return this.catalogoService.obtenerHero();
   }
@@ -114,7 +114,7 @@ export class CatalogoController {
   // ─── GET /api/catalogo/temporada ─────────────────────────────────────────
 
   @Get('temporada')
-  @Header('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=3600')
+  @Header('Cache-Control', 'public, max-age=0, s-maxage=28800, stale-while-revalidate=86400')
   async enTemporada() {
     return this.catalogoService.obtenerEnTemporada();
   }
@@ -122,7 +122,7 @@ export class CatalogoController {
   // ─── GET /api/catalogo/top-anime ─────────────────────────────────────────
 
   @Get('top-anime')
-  @Header('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=3600')
+  @Header('Cache-Control', 'public, max-age=0, s-maxage=28800, stale-while-revalidate=86400')
   async topAnime() {
     return this.catalogoService.obtenerTopAnime();
   }
@@ -130,7 +130,7 @@ export class CatalogoController {
   // ─── GET /api/catalogo/top-manga ─────────────────────────────────────────
 
   @Get('top-manga')
-  @Header('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=3600')
+  @Header('Cache-Control', 'public, max-age=0, s-maxage=28800, stale-while-revalidate=86400')
   async topManga() {
     return this.catalogoService.obtenerTopManga();
   }
@@ -138,7 +138,7 @@ export class CatalogoController {
   // ─── GET /api/catalogo/proximos ──────────────────────────────────────────
 
   @Get('proximos')
-  @Header('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=3600')
+  @Header('Cache-Control', 'public, max-age=0, s-maxage=28800, stale-while-revalidate=86400')
   async proximos() {
     return this.catalogoService.obtenerProximos();
   }
@@ -146,7 +146,7 @@ export class CatalogoController {
   // ─── GET /api/catalogo/noticias ──────────────────────────────────────────
 
   @Get('noticias')
-  @Header('Cache-Control', 'public, max-age=0, s-maxage=120, stale-while-revalidate=3600')
+  @Header('Cache-Control', 'public, max-age=0, s-maxage=28800, stale-while-revalidate=86400')
   async noticias(@Query('cantidad') cantidad?: string) {
     return this.catalogoService.obtenerNoticias(cantidad ? Number(cantidad) : 5);
   }

@@ -7,6 +7,8 @@ import { CrearGrupoDto } from './dto/crear-grupo.dto.js';
 import { ActualizarGrupoDto } from './dto/actualizar-grupo.dto.js';
 import { CrearListaGrupoDto } from './dto/crear-lista-grupo.dto.js';
 import { AgregarItemGrupoDto } from './dto/agregar-item-grupo.dto.js';
+import { ActualizarListaGrupoDto } from './dto/actualizar-lista-grupo.dto.js';
+import type { ImagenValidada } from '../compartido/imagen.util.js';
 
 @Injectable()
 export class GrupoService {
@@ -207,7 +209,7 @@ export class GrupoService {
     return { mensaje: 'Grupo eliminado' };
   }
 
-  async subirPortada(usuarioId: string, grupoId: string, archivo: Buffer, nombreArchivo: string, contentType: string) {
+  async subirPortada(usuarioId: string, grupoId: string, imagen: ImagenValidada) {
     const grupo = await this.prisma.grupo.findFirst({
       where: { id: grupoId, usuarioId },
     });
@@ -229,13 +231,13 @@ export class GrupoService {
       }
     }
 
-    const extension = nombreArchivo.split('.').pop() || 'jpg';
-    const filePath = `${usuarioId}/${grupoId}.${extension}`;
+    // La extensión sale del contenido real del archivo, nunca del nombre que manda el cliente
+    const filePath = `${usuarioId}/${grupoId}.${imagen.extension}`;
 
     const { error: uploadError } = await this.supabase.storage
       .from('portadas-grupos')
-      .upload(filePath, archivo, {
-        contentType,
+      .upload(filePath, imagen.buffer, {
+        contentType: imagen.contentType,
         upsert: true,
       });
 
@@ -313,7 +315,7 @@ export class GrupoService {
     return { id: lista.id, nombre: lista.nombre, orden: lista.orden, items: [] };
   }
 
-  async actualizarLista(usuarioId: string, listaId: string, data: { nombre?: string; orden?: number }) {
+  async actualizarLista(usuarioId: string, listaId: string, data: ActualizarListaGrupoDto) {
     const lista = await this.prisma.grupo_listas.findFirst({
       where: { id: listaId },
       include: { grupo: true },

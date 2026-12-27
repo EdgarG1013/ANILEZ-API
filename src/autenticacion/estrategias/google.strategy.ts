@@ -24,6 +24,7 @@ export class GoogleEstrategia extends PassportStrategy(Strategy, 'google') {
     done(null, {
       providerId: id,
       email: emails?.[0]?.value ?? null,
+      emailVerificado: emails?.[0]?.verified === true || profile._json?.email_verified === true,
       nombre: displayName,
       avatar: photos?.[0]?.value ?? null,
     });
