@@ -41,6 +41,7 @@
 
 - **Autenticación completa:** registro con verificación de correo, login con contraseña, Google o Discord, recuperación de contraseña, cambio de correo y eliminación de cuenta.
 - **Biblioteca personal:** títulos con estado, progreso, puntuación, favoritos, notas y etiquetas. Las portadas se respaldan en Supabase Storage.
+- **Listas personalizadas:** listas con nombre propio que mezclan anime y manga y comparten el estado y el progreso de la biblioteca.
 - **Grupos:** colecciones con portada y listas ordenables, que admiten títulos que no están en la biblioteca.
 - **Catálogo:** búsqueda con filtros, detalle de anime y manga, temporada actual, top, próximos estrenos y noticias. Usa caché en memoria y en la CDN, y una cola con reintentos hacia Tenrai.
 - **Configuración validada al arrancar** con zod: si falta una variable, la API no levanta y dice cuál falta.
@@ -167,6 +168,23 @@ Todas las rutas llevan el prefijo `/api`. 🔒 indica que requieren `Authorizati
 </details>
 
 <details>
+<summary><b>Listas personalizadas</b> · <code>/listas-personalizadas</code> 🔒</summary>
+
+Listas con nombre propio (fuera de los grupos). Cada item referencia un título de la biblioteca, así que comparte su estado, progreso y favorito.
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/listas-personalizadas` | Listas del usuario con sus items |
+| `POST` | `/listas-personalizadas` | Crea una lista (`nombre` único por usuario, máximo 60 caracteres; `descripcion` opcional) |
+| `PATCH` | `/listas-personalizadas/:id` | Renombra o cambia la descripción |
+| `DELETE` | `/listas-personalizadas/:id` | Elimina la lista (los títulos siguen en la biblioteca) |
+| `POST` | `/listas-personalizadas/:id/items` | Agrega un título de la biblioteca (`entradaId`) |
+| `PATCH` | `/listas-personalizadas/:id/items` | Reordena (`entradaIds` en el orden deseado) |
+| `DELETE` | `/listas-personalizadas/:id/items/:entradaId` | Quita el título de la lista |
+
+</details>
+
+<details>
 <summary><b>Grupos</b> · <code>/grupo</code> 🔒</summary>
 
 | Método | Ruta | Descripción |
@@ -224,7 +242,8 @@ src/
 │   ├── guards/
 │   └── dto/
 ├── lista/                # Biblioteca personal
-├── grupo/                # Grupos, listas personalizadas e items
+├── lista-personalizada/  # Listas personalizadas (sección propia del panel)
+├── grupo/                # Grupos, sus listas e items
 ├── catalogo/             # Catálogo (Tenrai) con caché y cola de peticiones
 ├── compartido/           # Interceptor de respuesta, filtro de errores, validación de imágenes
 ├── config/entorno.ts     # Esquema y validación de variables de entorno

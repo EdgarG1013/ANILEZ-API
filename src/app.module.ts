@@ -8,6 +8,7 @@ import { SupabaseModule } from './supabase/supabase.module.js';
 import { AutenticacionModule } from './autenticacion/autenticacion.module.js';
 import { ListaModule } from './lista/lista.module.js';
 import { GrupoModule } from './grupo/grupo.module.js';
+import { ListaPersonalizadaModule } from './lista-personalizada/lista-personalizada.module.js';
 import { CatalogoModule } from './catalogo/catalogo.module.js';
 import { RespuestaInterceptor } from './compartido/respuesta.interceptor.js';
 import { FiltroExcepciones } from './compartido/excepciones.filter.js';
@@ -21,6 +22,7 @@ import { FiltroExcepciones } from './compartido/excepciones.filter.js';
     AutenticacionModule,
     ListaModule,
     GrupoModule,
+    ListaPersonalizadaModule,
     CatalogoModule,
   ],
   providers: [

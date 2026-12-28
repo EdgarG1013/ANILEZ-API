@@ -32,6 +32,7 @@ model usuarios {
   listas         lista[]
   listas_externas lista_externa[]
   grupos         grupo[]
+  listas_personalizadas lista_personalizada[]
 
   @@map("usuarios")
 }
@@ -87,6 +88,7 @@ model lista {
   usuario  usuarios              @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
   recursos recursos_multimedia[]
   grupoItems grupo_lista_items[]
+  enListasPersonalizadas lista_personalizada_item[]
 
   @@unique([usuarioId, tenraiId, medio])
   @@index([usuarioId])
@@ -241,4 +243,42 @@ model grupo_lista_items {
   @@index([listaId])
   @@index([listaExternaId])
   @@map("grupo_lista_items")
+}
+
+// ============================================================
+// LISTAS PERSONALIZADAS (sección propia del panel, fuera de los grupos)
+// Cada item apunta a una entrada de la biblioteca: así comparte estado, progreso y
+// favorito con las listas normales. Si el título se quita de la biblioteca, sale de
+// todas las listas personalizadas (cascade).
+// ============================================================
+model lista_personalizada {
+  id            String   @id @default(uuid()) @db.Uuid
+  usuarioId     String   @map("usuario_id") @db.Uuid
+  nombre        String   @db.VarChar(60)
+  descripcion   String   @default("") @db.VarChar(200)
+  creadoEn      DateTime @default(now()) @map("creado_en")
+  actualizadoEn DateTime @updatedAt @map("actualizado_en")
+
+  usuario usuarios                   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  items   lista_personalizada_item[]
+
+  @@unique([usuarioId, nombre])
+  @@index([usuarioId])
+  @@map("listas_personalizadas")
+}
+
+model lista_personalizada_item {
+  id         String   @id @default(uuid()) @db.Uuid
+  listaId    String   @map("lista_personalizada_id") @db.Uuid
+  entradaId  String   @map("entrada_id") @db.Uuid
+  orden      Int      @default(0)
+  agregadoEn DateTime @default(now()) @map("agregado_en")
+
+  lista   lista_personalizada @relation(fields: [listaId], references: [id], onDelete: Cascade)
+  entrada lista               @relation(fields: [entradaId], references: [id], onDelete: Cascade)
+
+  @@unique([listaId, entradaId])
+  @@index([listaId])
+  @@index([entradaId])
+  @@map("listas_personalizadas_items")
 }

@@ -54,6 +54,7 @@ describe('API (e2e, base de datos simulada)', () => {
     const res = await request(app.getHttpServer()).get('/api/auth/perfil').expect(401);
     expect(res.body).toEqual({ ok: false, statusCode: 401, mensaje: 'Debes iniciar sesión para continuar.' });
     await request(app.getHttpServer()).get('/api/lista').expect(401);
+    await request(app.getHttpServer()).get('/api/listas-personalizadas').expect(401);
   });
 
   it('las respuestas privadas no se cachean', async () => {
