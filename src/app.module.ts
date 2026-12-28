@@ -1,7 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
-import { ThrottlerModule } from '@nestjs/throttler';
 import type { NextFunction, Request, Response } from 'express';
 import { validarEntorno } from './config/entorno.js';
 import { PrismaModule } from './prisma/prisma.module.js';
@@ -17,8 +16,6 @@ import { FiltroExcepciones } from './compartido/excepciones.filter.js';
   imports: [
     // Valida las variables de entorno al arrancar (ver config/entorno.ts)
     ConfigModule.forRoot({ isGlobal: true, cache: true, validate: validarEntorno }),
-    // Límite base para los controladores que usan ThrottlerGuard (hoy: /auth)
-    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 60 }]),
     PrismaModule,
     SupabaseModule,
     AutenticacionModule,

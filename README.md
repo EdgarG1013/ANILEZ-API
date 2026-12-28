@@ -53,7 +53,7 @@
 - **Supabase Storage** para avatares, portadas de grupos y respaldo de imágenes
 - **Passport** (JWT, Google OAuth 2.0, Discord) y **bcrypt**
 - **Nodemailer** para los correos transaccionales
-- **@nestjs/throttler** para limitar intentos, **class-validator** para los DTOs y **zod** para la configuración
+- **class-validator** para los DTOs, **zod** para la configuración y un guard propio de límite de intentos
 - **[Vitest](https://vitest.dev)** + **Supertest** para tests unitarios y e2e
 
 ## Primeros pasos
@@ -115,6 +115,7 @@ Se validan al arrancar en [`src/config/entorno.ts`](src/config/entorno.ts). En e
 |---|---|
 | `pnpm start:dev` | API en modo desarrollo con recarga |
 | `pnpm nest:build` | Compila a `dist/` |
+| `pnpm verificar:esm` | Comprueba que el build arranque en Vercel (sin `require()` de módulos ESM) |
 | `pnpm start:prod` | Ejecuta el build compilado |
 | `pnpm test` | Tests unitarios |
 | `pnpm test:e2e` | Tests end-to-end (sin base de datos real) |
@@ -255,7 +256,7 @@ La API corre en **[Vercel](https://vercel.com)** como función serverless: `api/
 
 1. Configura las [variables de entorno](#variables-de-entorno) en el proyecto de Vercel.
 2. **Antes de desplegar una versión con migraciones nuevas**, aplícalas: `pnpm exec prisma migrate deploy`.
-3. Cada push a la rama de producción compila (`pnpm nest:build`) y despliega.
+3. Cada push a la rama de producción compila (`pnpm nest:build`), verifica que las dependencias sean compatibles con el runtime (`pnpm verificar:esm`) y despliega.
 
 > [!IMPORTANT]
 > El frontend y la API deben desplegarse en versiones compatibles: el formato de respuesta y el flujo de OAuth dependen de ambos lados.
