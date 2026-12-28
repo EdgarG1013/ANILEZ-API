@@ -41,7 +41,9 @@ describe('API (e2e, base de datos simulada)', () => {
     // Pipe, interceptor, filtro y Cache-Control vienen de AppModule; aquí solo el prefijo, como en main.ts
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('/api');
-    await app.init();
+    // Escuchar una sola vez en un puerto efímero: así supertest reutiliza esta dirección en vez
+    // de abrir el servidor en cada petición (lo que en Linux puede cortar conexiones)
+    await app.listen(0);
   });
 
   afterAll(async () => {
@@ -75,14 +77,20 @@ describe('API (e2e, base de datos simulada)', () => {
   });
 
   it('aplica rate limit al login con mensaje en español', async () => {
-    const intentos = Array.from({ length: 12 }, () =>
-      request(app.getHttpServer())
+    // En secuencia, no en paralelo: con el servidor sin escuchar, supertest hace listen() en
+    // cada petición y varias simultáneas sobre el mismo servidor dan ECONNRESET en Linux (CI).
+    // El login permite 10 intentos por minuto; la petición 11 (o antes, si otros tests ya
+    // sumaron intentos) debe responder 429.
+    let limitada: request.Response | undefined;
+    for (let i = 0; i < 12 && !limitada; i++) {
+      const res = await request(app.getHttpServer())
         .post('/api/auth/iniciar-sesion')
-        .send({ correo: 'ana@correo.com', password: 'x' }),
-    );
-    const respuestas = await Promise.all(intentos);
-    const limitada = respuestas.find((r) => r.status === 429);
-    expect(limitada?.body.mensaje).toMatch(/Demasiados intentos/);
+        .send({ correo: 'ana@correo.com', password: 'Abcdefg1' });
+      if (res.status === 429) limitada = res;
+      else expect(res.status).toBe(401); // usuario inexistente en la base simulada
+    }
+    expect(limitada?.body).toMatchObject({ ok: false, statusCode: 429, mensaje: expect.stringMatching(/Demasiados intentos/) });
+    expect(limitada?.headers['retry-after']).toBeDefined();
   });
 });
 
