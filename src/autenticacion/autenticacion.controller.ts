@@ -15,7 +15,6 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import type { Entorno } from '../config/entorno.js';
@@ -35,18 +34,19 @@ import { EliminarCuentaDto } from './dto/eliminar-cuenta.dto.js';
 import { IntercambiarCodigoOAuthDto } from './dto/intercambiar-codigo-oauth.dto.js';
 import type { UsuarioAutenticado } from './estrategias/jwt.strategy.js';
 import { OPCIONES_SUBIDA_IMAGEN, validarImagen, type ArchivoSubido } from '../compartido/imagen.util.js';
+import { LimiteIntentos, LimiteIntentosGuard } from '../compartido/limite-intentos.js';
 import { JwtGuard } from './guards/jwt-auth.guard.js';
 import { GoogleGuard } from './guards/google.guard.js';
 import { DiscordGuard } from './guards/discord.guard.js';
 
-// Límites por IP (ventana de 60 s). Los endpoints sensibles se endurecen con @Throttle.
-// Nota: el almacenamiento es en memoria, así que en Vercel cada instancia lleva su propia cuenta.
+// Límites por IP (ventana de 60 s; por defecto 60 peticiones). Los endpoints sensibles se
+// endurecen con @LimiteIntentos. En memoria: en Vercel cada instancia lleva su propia cuenta.
 const MINUTO = 60_000;
-const ESTRICTO = { default: { limit: 5, ttl: MINUTO } };
-const MODERADO = { default: { limit: 10, ttl: MINUTO } };
+const ESTRICTO = { limite: 5, ventanaMs: MINUTO };
+const MODERADO = { limite: 10, ventanaMs: MINUTO };
 
 @Controller('auth')
-@UseGuards(ThrottlerGuard)
+@UseGuards(LimiteIntentosGuard)
 export class AutenticacionController {
   constructor(
     private readonly autenticacionService: AutenticacionService,
@@ -59,14 +59,14 @@ export class AutenticacionController {
 
   // POST /auth/registrar
   @Post('registrar')
-  @Throttle(ESTRICTO)
+  @LimiteIntentos(ESTRICTO)
   registrar(@Body() dto: RegistrarDto) {
     return this.autenticacionService.registrar(dto);
   }
 
   // POST /auth/verificar-email
   @Post('verificar-email')
-  @Throttle(MODERADO)
+  @LimiteIntentos(MODERADO)
   @HttpCode(HttpStatus.OK)
   verificarEmail(@Body() dto: VerificarEmailDto) {
     return this.autenticacionService.verificarEmail(dto.token);
@@ -74,7 +74,7 @@ export class AutenticacionController {
 
   // POST /auth/iniciar-sesion
   @Post('iniciar-sesion')
-  @Throttle(MODERADO)
+  @LimiteIntentos(MODERADO)
   @HttpCode(HttpStatus.OK)
   iniciarSesion(@Body() dto: IniciarSesionDto) {
     return this.autenticacionService.iniciarSesion(dto);
@@ -89,7 +89,7 @@ export class AutenticacionController {
 
   // POST /auth/olvidar-contrasena
   @Post('olvidar-contrasena')
-  @Throttle(ESTRICTO)
+  @LimiteIntentos(ESTRICTO)
   @HttpCode(HttpStatus.OK)
   olvidarContrasena(@Body() dto: OlvidarContrasenaDto) {
     return this.autenticacionService.olvidarContrasena(dto);
@@ -97,7 +97,7 @@ export class AutenticacionController {
 
   // POST /auth/restablecer-contrasena
   @Post('restablecer-contrasena')
-  @Throttle(MODERADO)
+  @LimiteIntentos(MODERADO)
   @HttpCode(HttpStatus.OK)
   restablecerContrasena(@Body() dto: RestablecerContrasenaDto) {
     return this.autenticacionService.restablecerContrasena(dto);
@@ -148,7 +148,7 @@ export class AutenticacionController {
   // POST /auth/solicitar-cambio-correo (protegido) — Solicitar cambio de correo
   @UseGuards(JwtGuard)
   @Post('solicitar-cambio-correo')
-  @Throttle(ESTRICTO)
+  @LimiteIntentos(ESTRICTO)
   @HttpCode(HttpStatus.OK)
   solicitarCambioCorreo(
     @Request() req: { user: { id: string } },
@@ -171,7 +171,7 @@ export class AutenticacionController {
   // POST /auth/cambiar-contrasena (protegido) — Cambiar contraseña
   @UseGuards(JwtGuard)
   @Post('cambiar-contrasena')
-  @Throttle(MODERADO)
+  @LimiteIntentos(MODERADO)
   @HttpCode(HttpStatus.OK)
   cambiarContrasena(
     @Request() req: { user: { id: string } },
@@ -194,7 +194,7 @@ export class AutenticacionController {
   // DELETE /auth/cuenta (protegido) — Eliminar cuenta
   @UseGuards(JwtGuard)
   @Delete('cuenta')
-  @Throttle(ESTRICTO)
+  @LimiteIntentos(ESTRICTO)
   @HttpCode(HttpStatus.OK)
   eliminarCuenta(
     @Request() req: { user: UsuarioAutenticado },
@@ -236,7 +236,7 @@ export class AutenticacionController {
 
   // POST /auth/oauth/intercambiar → canjea el código del callback por el token de sesión
   @Post('oauth/intercambiar')
-  @Throttle(MODERADO)
+  @LimiteIntentos(MODERADO)
   @HttpCode(HttpStatus.OK)
   intercambiarCodigoOAuth(@Body() dto: IntercambiarCodigoOAuthDto) {
     return this.autenticacionService.intercambiarCodigoOAuth(dto.codigo);

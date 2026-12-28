@@ -23,7 +23,7 @@ export interface RespuestaError {
   errores?: string[];
 }
 
-// Traducción de los mensajes en inglés que generan las librerías (throttler, multer, passport, express).
+// Traducción de los mensajes en inglés que generan las librerías (multer, passport, express).
 // Los mensajes propios de la app ya vienen en español y no se tocan.
 function traducir(statusCode: number, mensaje: string): string {
   if (statusCode === HttpStatus.TOO_MANY_REQUESTS) {

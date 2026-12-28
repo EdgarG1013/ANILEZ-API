@@ -2,7 +2,7 @@
   "version": 2,
   "framework": null,
   "installCommand": "pnpm install && npx prisma generate",
-  "buildCommand": "pnpm nest:build",
+  "buildCommand": "pnpm nest:build && pnpm verificar:esm",
   "functions": {
     "api/index.js": {
       "memory": 1024,
