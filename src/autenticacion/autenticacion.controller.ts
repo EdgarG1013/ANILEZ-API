@@ -9,12 +9,16 @@ import {
   Request,
   HttpCode,
   HttpStatus,
+  HttpException,
   Res,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Response } from 'express';
+import { ConfigService } from '@nestjs/config';
+import type { Entorno } from '../config/entorno.js';
 import { AutenticacionService } from './autenticacion.service.js';
 import { RegistrarDto } from './dto/registrar.dto.js';
 import { IniciarSesionDto } from './dto/iniciar-sesion.dto.js';
@@ -28,13 +32,26 @@ import { ConfirmarCambioCorreoDto } from './dto/confirmar-cambio-correo.dto.js';
 import { CambiarContrasenaDto } from './dto/cambiar-contrasena.dto.js';
 import { EstablecerContrasenaDto } from './dto/establecer-contrasena.dto.js';
 import { EliminarCuentaDto } from './dto/eliminar-cuenta.dto.js';
+import { IntercambiarCodigoOAuthDto } from './dto/intercambiar-codigo-oauth.dto.js';
+import type { UsuarioAutenticado } from './estrategias/jwt.strategy.js';
+import { OPCIONES_SUBIDA_IMAGEN, validarImagen, type ArchivoSubido } from '../compartido/imagen.util.js';
 import { JwtGuard } from './guards/jwt-auth.guard.js';
 import { GoogleGuard } from './guards/google.guard.js';
 import { DiscordGuard } from './guards/discord.guard.js';
 
+// Límites por IP (ventana de 60 s). Los endpoints sensibles se endurecen con @Throttle.
+// Nota: el almacenamiento es en memoria, así que en Vercel cada instancia lleva su propia cuenta.
+const MINUTO = 60_000;
+const ESTRICTO = { default: { limit: 5, ttl: MINUTO } };
+const MODERADO = { default: { limit: 10, ttl: MINUTO } };
+
 @Controller('auth')
+@UseGuards(ThrottlerGuard)
 export class AutenticacionController {
-  constructor(private readonly autenticacionService: AutenticacionService) {}
+  constructor(
+    private readonly autenticacionService: AutenticacionService,
+    private readonly config: ConfigService<Entorno, true>,
+  ) {}
 
   // ============================================================
   // ENDPOINTS TRADICIONALES
@@ -42,12 +59,14 @@ export class AutenticacionController {
 
   // POST /auth/registrar
   @Post('registrar')
+  @Throttle(ESTRICTO)
   registrar(@Body() dto: RegistrarDto) {
     return this.autenticacionService.registrar(dto);
   }
 
   // POST /auth/verificar-email
   @Post('verificar-email')
+  @Throttle(MODERADO)
   @HttpCode(HttpStatus.OK)
   verificarEmail(@Body() dto: VerificarEmailDto) {
     return this.autenticacionService.verificarEmail(dto.token);
@@ -55,6 +74,7 @@ export class AutenticacionController {
 
   // POST /auth/iniciar-sesion
   @Post('iniciar-sesion')
+  @Throttle(MODERADO)
   @HttpCode(HttpStatus.OK)
   iniciarSesion(@Body() dto: IniciarSesionDto) {
     return this.autenticacionService.iniciarSesion(dto);
@@ -69,6 +89,7 @@ export class AutenticacionController {
 
   // POST /auth/olvidar-contrasena
   @Post('olvidar-contrasena')
+  @Throttle(ESTRICTO)
   @HttpCode(HttpStatus.OK)
   olvidarContrasena(@Body() dto: OlvidarContrasenaDto) {
     return this.autenticacionService.olvidarContrasena(dto);
@@ -76,6 +97,7 @@ export class AutenticacionController {
 
   // POST /auth/restablecer-contrasena
   @Post('restablecer-contrasena')
+  @Throttle(MODERADO)
   @HttpCode(HttpStatus.OK)
   restablecerContrasena(@Body() dto: RestablecerContrasenaDto) {
     return this.autenticacionService.restablecerContrasena(dto);
@@ -105,17 +127,12 @@ export class AutenticacionController {
   // PATCH /auth/avatar (protegido) — Subir foto de perfil
   @UseGuards(JwtGuard)
   @Patch('avatar')
-  @UseInterceptors(FileInterceptor('archivo'))
+  @UseInterceptors(FileInterceptor('archivo', OPCIONES_SUBIDA_IMAGEN))
   async subirAvatar(
     @Request() req: { user: { id: string } },
-    @UploadedFile() archivo: any,
+    @UploadedFile() archivo: ArchivoSubido | undefined,
   ) {
-    return this.autenticacionService.subirAvatar(
-      req.user.id,
-      archivo.buffer,
-      archivo.originalname,
-      archivo.mimetype,
-    );
+    return this.autenticacionService.subirAvatar(req.user.id, validarImagen(archivo));
   }
 
   // PATCH /auth/perfil (protegido) — Actualizar nombre
@@ -131,6 +148,7 @@ export class AutenticacionController {
   // POST /auth/solicitar-cambio-correo (protegido) — Solicitar cambio de correo
   @UseGuards(JwtGuard)
   @Post('solicitar-cambio-correo')
+  @Throttle(ESTRICTO)
   @HttpCode(HttpStatus.OK)
   solicitarCambioCorreo(
     @Request() req: { user: { id: string } },
@@ -153,6 +171,7 @@ export class AutenticacionController {
   // POST /auth/cambiar-contrasena (protegido) — Cambiar contraseña
   @UseGuards(JwtGuard)
   @Post('cambiar-contrasena')
+  @Throttle(MODERADO)
   @HttpCode(HttpStatus.OK)
   cambiarContrasena(
     @Request() req: { user: { id: string } },
@@ -175,17 +194,53 @@ export class AutenticacionController {
   // DELETE /auth/cuenta (protegido) — Eliminar cuenta
   @UseGuards(JwtGuard)
   @Delete('cuenta')
+  @Throttle(ESTRICTO)
   @HttpCode(HttpStatus.OK)
   eliminarCuenta(
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: UsuarioAutenticado },
     @Body() dto: EliminarCuentaDto,
   ) {
-    return this.autenticacionService.eliminarCuenta(req.user.id, dto);
+    return this.autenticacionService.eliminarCuenta(req.user, dto);
   }
 
   // ============================================================
-  // OAUTH — GOOGLE
+  // OAUTH
   // ============================================================
+  // El JWT de acceso ya no viaja en la URL. El callback redirige al frontend con un
+  // código de 60 s en el fragmento (#codigo=...), que no se envía a ningún servidor ni
+  // aparece en el Referer, y el frontend lo canjea por el token con POST /auth/oauth/intercambiar.
+
+  private async completarOAuth(
+    provider: 'google' | 'discord',
+    perfil: {
+      providerId: string;
+      email: string | null;
+      emailVerificado: boolean;
+      nombre: string;
+      avatar: string | null;
+    },
+    res: Response,
+  ) {
+    const frontendUrl = this.config.get('FRONTEND_URL', { infer: true });
+    try {
+      const usuario = await this.autenticacionService.loginConProveedor({ provider, ...perfil });
+      const codigo = this.autenticacionService.generarCodigoOAuth(usuario);
+      res.redirect(`${frontendUrl}/auth/callback#codigo=${encodeURIComponent(codigo)}`);
+    } catch (err) {
+      // Solo se muestran mensajes de errores controlados; nunca detalles internos
+      const mensaje =
+        err instanceof HttpException ? err.message : 'No se pudo completar el inicio de sesión';
+      res.redirect(`${frontendUrl}/auth/callback#error=${encodeURIComponent(mensaje)}`);
+    }
+  }
+
+  // POST /auth/oauth/intercambiar → canjea el código del callback por el token de sesión
+  @Post('oauth/intercambiar')
+  @Throttle(MODERADO)
+  @HttpCode(HttpStatus.OK)
+  intercambiarCodigoOAuth(@Body() dto: IntercambiarCodigoOAuthDto) {
+    return this.autenticacionService.intercambiarCodigoOAuth(dto.codigo);
+  }
 
   // GET /auth/google → Redirige a Google para autenticar
   @Get('google')
@@ -197,26 +252,9 @@ export class AutenticacionController {
   // GET /auth/google/callback → Google redirige aquí después de autenticar
   @Get('google/callback')
   @UseGuards(GoogleGuard)
-  async googleCallback(
-    @Request() req: { user: any },
-    @Res() res: Response,
-  ) {
-    const resultado = await this.autenticacionService.loginConProveedor({
-      provider: 'google',
-      providerId: req.user.providerId,
-      email: req.user.email,
-      nombre: req.user.nombre,
-      avatar: req.user.avatar,
-    });
-
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-    const token = resultado.data.token;
-    res.redirect(`${frontendUrl}/auth/callback?token=${token}`);
+  async googleCallback(@Request() req: { user: any }, @Res() res: Response) {
+    await this.completarOAuth('google', req.user, res);
   }
-
-  // ============================================================
-  // OAUTH — DISCORD
-  // ============================================================
 
   // GET /auth/discord → Redirige a Discord para autenticar
   @Get('discord')
@@ -228,20 +266,7 @@ export class AutenticacionController {
   // GET /auth/discord/callback → Discord redirige aquí después de autenticar
   @Get('discord/callback')
   @UseGuards(DiscordGuard)
-  async discordCallback(
-    @Request() req: { user: any },
-    @Res() res: Response,
-  ) {
-    const resultado = await this.autenticacionService.loginConProveedor({
-      provider: 'discord',
-      providerId: req.user.providerId,
-      email: req.user.email,
-      nombre: req.user.nombre,
-      avatar: req.user.avatar,
-    });
-
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-    const token = resultado.data.token;
-    res.redirect(`${frontendUrl}/auth/callback?token=${token}`);
+  async discordCallback(@Request() req: { user: any }, @Res() res: Response) {
+    await this.completarOAuth('discord', req.user, res);
   }
 }

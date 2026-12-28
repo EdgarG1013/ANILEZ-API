@@ -1,27 +1,22 @@
 import { Injectable, HttpException, HttpStatus, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import axios from 'axios';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SupabaseService } from '../supabase/supabase.service.js';
 import { CrearGrupoDto } from './dto/crear-grupo.dto.js';
 import { ActualizarGrupoDto } from './dto/actualizar-grupo.dto.js';
 import { CrearListaGrupoDto } from './dto/crear-lista-grupo.dto.js';
 import { AgregarItemGrupoDto } from './dto/agregar-item-grupo.dto.js';
+import { ActualizarListaGrupoDto } from './dto/actualizar-lista-grupo.dto.js';
+import type { ImagenValidada } from '../compartido/imagen.util.js';
 
 @Injectable()
 export class GrupoService {
-  private supabase: SupabaseClient;
   private readonly logger = new Logger(GrupoService.name);
 
   constructor(
     private prisma: PrismaService,
-    private config: ConfigService,
-  ) {
-    this.supabase = createClient(
-      this.config.get<string>('SUPABASE_URL')!,
-      this.config.get<string>('SUPABASE_SERVICE_ROLE_KEY')!,
-    );
-  }
+    private supabase: SupabaseService,
+  ) {}
 
   // ─── HELPERS ────────────────────────────────────────────────────────────────
 
@@ -70,8 +65,7 @@ export class GrupoService {
 
     const filePath = `${medio}/${tenraiId}.${extension}`;
 
-    const { error: uploadError } = await this.supabase.storage
-      .from('imagenes-anime')
+    const { error: uploadError } = await this.supabase.storage(this.supabase.buckets.imagenes)
       .upload(filePath, buffer, {
         contentType,
         upsert: true,
@@ -81,8 +75,7 @@ export class GrupoService {
       throw new Error(`Error subiendo imagen externa: ${uploadError.message}`);
     }
 
-    const { data: urlData } = this.supabase.storage
-      .from('imagenes-anime')
+    const { data: urlData } = this.supabase.storage(this.supabase.buckets.imagenes)
       .getPublicUrl(filePath);
 
     await this.prisma.recurso_multimedia_externo.create({
@@ -193,10 +186,10 @@ export class GrupoService {
     if (grupo.portadaUrl) {
       try {
         const urlParts = grupo.portadaUrl.split('/');
-        const bucketIndex = urlParts.indexOf('portadas-grupos');
+        const bucketIndex = urlParts.indexOf(this.supabase.buckets.portadas);
         if (bucketIndex !== -1) {
           const filePath = urlParts.slice(bucketIndex + 1).join('/');
-          await this.supabase.storage.from('portadas-grupos').remove([filePath]);
+          await this.supabase.storage(this.supabase.buckets.portadas).remove([filePath]);
         }
       } catch (err) {
         this.logger.error(`Error eliminando portada de Storage: ${(err as Error).message}`);
@@ -204,10 +197,10 @@ export class GrupoService {
     }
 
     await this.prisma.grupo.delete({ where: { id: grupoId } });
-    return { mensaje: 'Grupo eliminado' };
+    return { ok: true, mensaje: 'Grupo eliminado' };
   }
 
-  async subirPortada(usuarioId: string, grupoId: string, archivo: Buffer, nombreArchivo: string, contentType: string) {
+  async subirPortada(usuarioId: string, grupoId: string, imagen: ImagenValidada) {
     const grupo = await this.prisma.grupo.findFirst({
       where: { id: grupoId, usuarioId },
     });
@@ -219,23 +212,22 @@ export class GrupoService {
     if (grupo.portadaUrl) {
       try {
         const urlParts = grupo.portadaUrl.split('/');
-        const bucketIndex = urlParts.indexOf('portadas-grupos');
+        const bucketIndex = urlParts.indexOf(this.supabase.buckets.portadas);
         if (bucketIndex !== -1) {
           const filePath = urlParts.slice(bucketIndex + 1).join('/');
-          await this.supabase.storage.from('portadas-grupos').remove([filePath]);
+          await this.supabase.storage(this.supabase.buckets.portadas).remove([filePath]);
         }
       } catch {
         // Ignorar errores al eliminar portada anterior
       }
     }
 
-    const extension = nombreArchivo.split('.').pop() || 'jpg';
-    const filePath = `${usuarioId}/${grupoId}.${extension}`;
+    // La extensión sale del contenido real del archivo, nunca del nombre que manda el cliente
+    const filePath = `${usuarioId}/${grupoId}.${imagen.extension}`;
 
-    const { error: uploadError } = await this.supabase.storage
-      .from('portadas-grupos')
-      .upload(filePath, archivo, {
-        contentType,
+    const { error: uploadError } = await this.supabase.storage(this.supabase.buckets.portadas)
+      .upload(filePath, imagen.buffer, {
+        contentType: imagen.contentType,
         upsert: true,
       });
 
@@ -243,8 +235,7 @@ export class GrupoService {
       throw new HttpException(`Error subiendo portada: ${uploadError.message}`, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
-    const { data: urlData } = this.supabase.storage
-      .from('portadas-grupos')
+    const { data: urlData } = this.supabase.storage(this.supabase.buckets.portadas)
       .getPublicUrl(filePath);
 
     const portadaUrl = urlData.publicUrl;
@@ -313,7 +304,7 @@ export class GrupoService {
     return { id: lista.id, nombre: lista.nombre, orden: lista.orden, items: [] };
   }
 
-  async actualizarLista(usuarioId: string, listaId: string, data: { nombre?: string; orden?: number }) {
+  async actualizarLista(usuarioId: string, listaId: string, data: ActualizarListaGrupoDto) {
     const lista = await this.prisma.grupo_listas.findFirst({
       where: { id: listaId },
       include: { grupo: true },
@@ -345,7 +336,7 @@ export class GrupoService {
     }
 
     await this.prisma.grupo_listas.delete({ where: { id: listaId } });
-    return { mensaje: 'Lista eliminada' };
+    return { ok: true, mensaje: 'Lista eliminada' };
   }
 
   // ─── ITEMS DE LISTA ───────────────────────────────────────────────────────
@@ -474,7 +465,7 @@ export class GrupoService {
       where: { grupoListaId: listaId, medio, tenraiId },
     });
 
-    return { mensaje: 'Item eliminado' };
+    return { ok: true, mensaje: 'Item eliminado' };
   }
 
   async reordenarItems(usuarioId: string, listaId: string, items: { medio: string; tenraiId: string }[]) {

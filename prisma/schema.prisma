@@ -4,7 +4,10 @@ generator client {
 
 datasource db {
   provider  = "postgresql"
+  // Conexión de la app (pooler de Supabase)
   url       = env("DATABASE_URL")
+  // Conexión directa, usada por `prisma migrate`
+  directUrl = env("DIRECT_URL")
 }
 
 // ============================================================
@@ -20,6 +23,8 @@ model usuarios {
   discord_id         String?  @unique @db.VarChar(255)
   correo_pendiente   String?  @unique @map("correo_pendiente") @db.VarChar(255)
   email_verificado_en DateTime?
+  // Se incrementa al cambiar/restablecer contraseña o correo: invalida los JWT emitidos antes
+  sesion_version     Int      @default(0)
   creado_en          DateTime @default(now())
   actualizado_en     DateTime @updatedAt
 

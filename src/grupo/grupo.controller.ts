@@ -19,6 +19,8 @@ import { ActualizarGrupoDto } from './dto/actualizar-grupo.dto.js';
 import { CrearListaGrupoDto } from './dto/crear-lista-grupo.dto.js';
 import { AgregarItemGrupoDto } from './dto/agregar-item-grupo.dto.js';
 import { ReordenarItemsDto } from './dto/reordenar-items.dto.js';
+import { ActualizarListaGrupoDto } from './dto/actualizar-lista-grupo.dto.js';
+import { OPCIONES_SUBIDA_IMAGEN, validarImagen, type ArchivoSubido } from '../compartido/imagen.util.js';
 
 @Controller('grupo')
 @UseGuards(JwtGuard)
@@ -58,19 +60,13 @@ export class GrupoController {
   }
 
   @Post(':id/portada')
-  @UseInterceptors(FileInterceptor('archivo'))
+  @UseInterceptors(FileInterceptor('archivo', OPCIONES_SUBIDA_IMAGEN))
   async subirPortada(
     @Request() req: { user: { id: string } },
     @Param('id') id: string,
-    @UploadedFile() archivo: any,
+    @UploadedFile() archivo: ArchivoSubido | undefined,
   ) {
-    return this.grupoService.subirPortada(
-      req.user.id,
-      id,
-      archivo.buffer,
-      archivo.originalname,
-      archivo.mimetype,
-    );
+    return this.grupoService.subirPortada(req.user.id, id, validarImagen(archivo));
   }
 
   // ─── LISTAS PERSONALIZADAS ──────────────────────────────────────────────
@@ -96,7 +92,7 @@ export class GrupoController {
   async actualizarLista(
     @Request() req: { user: { id: string } },
     @Param('listaId') listaId: string,
-    @Body() data: { nombre?: string; orden?: number },
+    @Body() data: ActualizarListaGrupoDto,
   ) {
     return this.grupoService.actualizarLista(req.user.id, listaId, data);
   }

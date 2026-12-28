@@ -1,14 +1,16 @@
 import { Strategy } from 'passport-discord';
 import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
+import { ConfigService } from '@nestjs/config';
+import type { Entorno } from '../../config/entorno.js';
 
 @Injectable()
 export class DiscordEstrategia extends PassportStrategy(Strategy, 'discord') {
-  constructor() {
+  constructor(config: ConfigService<Entorno, true>) {
     super({
-      clientID: process.env.DISCORD_CLIENT_ID!,
-      clientSecret: process.env.DISCORD_CLIENT_SECRET!,
-      callbackURL: `${process.env.BACKEND_URL || 'http://localhost:8000/api'}/auth/discord/callback`,
+      clientID: config.get('DISCORD_CLIENT_ID', { infer: true }),
+      clientSecret: config.get('DISCORD_CLIENT_SECRET', { infer: true }),
+      callbackURL: `${config.get('BACKEND_URL', { infer: true })}/auth/discord/callback`,
       scope: ['identify', 'email'],
     });
   }
@@ -19,7 +21,7 @@ export class DiscordEstrategia extends PassportStrategy(Strategy, 'discord') {
     profile: any,
     done: (err: any, user?: any) => void,
   ) {
-    const { id, username, email, avatar } = profile;
+    const { id, username, email, avatar, verified } = profile;
 
     const avatarUrl = avatar
       ? `https://cdn.discordapp.com/avatars/${id}/${avatar}.png`
@@ -28,6 +30,8 @@ export class DiscordEstrategia extends PassportStrategy(Strategy, 'discord') {
     done(null, {
       providerId: id,
       email: email ?? null,
+      // Discord permite correos sin verificar: solo se confía en el correo si verified === true
+      emailVerificado: verified === true,
       nombre: username,
       avatar: avatarUrl,
     });

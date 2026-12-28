@@ -4,30 +4,15 @@
   "installCommand": "pnpm install && npx prisma generate",
   "buildCommand": "pnpm nest:build",
   "functions": {
-    "api/index.js": {    
+    "api/index.js": {
       "memory": 1024,
       "maxDuration": 15
     }
   },
   "rewrites": [
-    { "source": "/(.*)", "destination": "/api/index" }
-  ],
-  "headers": [
     {
-      "source": "/api/catalogo/(hero|temporada|top-anime|top-manga|proximos|noticias)(.*)",
-      "headers": [{ "key": "Cache-Control", "value": "public, s-maxage=28800, stale-while-revalidate=86400, max-age=0" }]
-    },
-    {
-      "source": "/api/catalogo/(buscar|buscar-global|detalle-anime|detalle-manga|buscar-por-temporada)(.*)",
-      "headers": [{ "key": "Cache-Control", "value": "public, s-maxage=300, stale-while-revalidate=600, max-age=0" }]
-    },
-    {
-      "source": "/api/auth/(.*)",
-      "headers": [{ "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate" }]
-    },
-    {
-      "source": "/api/(.*)",
-      "headers": [{ "key": "Cache-Control", "value": "public, s-maxage=300, stale-while-revalidate=600, max-age=0" }]
+      "source": "/(.*)",
+      "destination": "/api/index"
     }
   ]
 }
