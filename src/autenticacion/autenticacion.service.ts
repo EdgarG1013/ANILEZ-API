@@ -35,6 +35,8 @@ const VIGENCIA_RESET_MS = 60 * 60 * 1000;
 const VIGENCIA_CODIGO_OAUTH = '60s';
 // Las cuentas solo-OAuth deben haber iniciado sesión hace menos de esto para eliminar la cuenta
 const VENTANA_REAUTENTICACION_S = 15 * 60;
+// Duración de la sesión según "Recuérdame" (el frontend además usa sessionStorage si no se marca)
+const DURACION_SESION = { recordada: '30d', normal: '1d' } as const;
 
 const MENSAJE_OLVIDO =
   'Si existe una cuenta con ese correo, recibirás un enlace de restablecimiento';
@@ -55,14 +57,21 @@ export class AutenticacionService {
 
   // ─── Helpers ───────────────────────────────────────────────────────────────
 
-  /** Firma un JWT de acceso atado a la versión de sesión actual del usuario */
-  private firmarSesion(usuario: UsuarioParaToken): string {
+  /**
+   * Firma un JWT de acceso atado a la versión de sesión actual del usuario.
+   * `recordar` define la duración y viaja en el token (`rec`) para que los tokens que se
+   * emitan después en la misma sesión (cambio de contraseña o de correo) duren lo mismo.
+   */
+  private firmarSesion(usuario: UsuarioParaToken, recordar: boolean): string {
     const payload: JwtPayload = {
       sub: usuario.id,
       correo: usuario.correo,
       ver: usuario.sesion_version,
+      rec: recordar,
     };
-    return this.jwtService.sign(payload);
+    return this.jwtService.sign(payload, {
+      expiresIn: recordar ? DURACION_SESION.recordada : DURACION_SESION.normal,
+    });
   }
 
   /** Traduce el error genérico del token de correo a un 400 (antes se convertía en 500) */
@@ -81,6 +90,7 @@ export class AutenticacionService {
   private respuestaSesion(
     usuario: UsuarioParaToken & { nombre: string; avatar: string | null },
     mensaje: string,
+    recordar: boolean,
   ) {
     return {
       ok: true,
@@ -92,7 +102,7 @@ export class AutenticacionService {
           correo: usuario.correo,
           avatar: usuario.avatar,
         },
-        token: this.firmarSesion(usuario),
+        token: this.firmarSesion(usuario, recordar),
       },
     };
   }
@@ -201,7 +211,7 @@ export class AutenticacionService {
       throw new UnauthorizedException('Debes verificar tu correo electrónico antes de iniciar sesión. Revisa tu bandeja de entrada.');
     }
 
-    return this.respuestaSesion(usuario, 'Inicio de sesión exitoso');
+    return this.respuestaSesion(usuario, 'Inicio de sesión exitoso', dto.recordar ?? false);
   }
 
   // ============================================================
@@ -436,7 +446,8 @@ export class AutenticacionService {
       throw new UnauthorizedException('Código inválido');
     }
 
-    return this.respuestaSesion(usuario, 'Inicio de sesión exitoso');
+    // Google/Discord no tienen casilla "Recuérdame": la sesión queda recordada, como hasta ahora
+    return this.respuestaSesion(usuario, 'Inicio de sesión exitoso', true);
   }
 
   // ============================================================
@@ -583,7 +594,8 @@ export class AutenticacionService {
   // ============================================================
   // CONFIRMAR CAMBIO DE CORREO
   // ============================================================
-  async confirmarCambioCorreo(usuarioId: string, dto: ConfirmarCambioCorreoDto) {
+  async confirmarCambioCorreo(sesion: UsuarioAutenticado, dto: ConfirmarCambioCorreoDto) {
+    const usuarioId = sesion.id;
     const nuevoCorreo = this.leerTokenCorreo(dto.token, 'cambio-correo');
 
     const usuario = await this.prisma.usuarios.findFirst({
@@ -624,7 +636,7 @@ export class AutenticacionService {
           correo: actualizado.correo,
           avatar: actualizado.avatar,
         },
-        token: this.firmarSesion(actualizado),
+        token: this.firmarSesion(actualizado, sesion.recordar),
       },
     };
   }
@@ -632,7 +644,8 @@ export class AutenticacionService {
   // ============================================================
   // CAMBIAR CONTRASEÑA (autenticado, con password actual)
   // ============================================================
-  async cambiarContrasena(usuarioId: string, dto: CambiarContrasenaDto) {
+  async cambiarContrasena(sesion: UsuarioAutenticado, dto: CambiarContrasenaDto) {
+    const usuarioId = sesion.id;
     const usuario = await this.prisma.usuarios.findUnique({
       where: { id: usuarioId },
     });
@@ -663,7 +676,7 @@ export class AutenticacionService {
     return {
       ok: true,
       mensaje: 'Contraseña actualizada exitosamente',
-      data: { token: this.firmarSesion(actualizado) },
+      data: { token: this.firmarSesion(actualizado, sesion.recordar) },
     };
   }
 
