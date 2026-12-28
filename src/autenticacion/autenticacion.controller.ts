@@ -162,10 +162,10 @@ export class AutenticacionController {
   @Post('confirmar-cambio-correo')
   @HttpCode(HttpStatus.OK)
   confirmarCambioCorreo(
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: UsuarioAutenticado },
     @Body() dto: ConfirmarCambioCorreoDto,
   ) {
-    return this.autenticacionService.confirmarCambioCorreo(req.user.id, dto);
+    return this.autenticacionService.confirmarCambioCorreo(req.user, dto);
   }
 
   // POST /auth/cambiar-contrasena (protegido) — Cambiar contraseña
@@ -174,10 +174,10 @@ export class AutenticacionController {
   @LimiteIntentos(MODERADO)
   @HttpCode(HttpStatus.OK)
   cambiarContrasena(
-    @Request() req: { user: { id: string } },
+    @Request() req: { user: UsuarioAutenticado },
     @Body() dto: CambiarContrasenaDto,
   ) {
-    return this.autenticacionService.cambiarContrasena(req.user.id, dto);
+    return this.autenticacionService.cambiarContrasena(req.user, dto);
   }
 
   // POST /auth/establecer-contrasena (protegido) — Establecer contraseña para OAuth

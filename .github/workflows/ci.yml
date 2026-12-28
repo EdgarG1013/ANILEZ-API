@@ -1,0 +1,73 @@
+# Verifica cada cambio antes de que llegue a main: tipos, lint, tests, build y
+# compatibilidad con el runtime de Vercel.
+name: CI
+
+on:
+  pull_request:
+    branches: [main, testing]
+  push:
+    branches: [main, testing, desarrollo]
+  workflow_dispatch:
+
+# Si llega un push nuevo a la misma rama o PR, se cancela la ejecución anterior
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verificar:
+    name: Tipos, lint, tests y build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Valores ficticios: ningún paso se conecta a la base de datos (los tests e2e la simulan
+    # y definen su propia configuración), pero Prisma necesita las variables para leer el esquema.
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/anilez
+      DIRECT_URL: postgresql://ci:ci@localhost:5432/anilez
+
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Instalar pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Instalar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+
+      - name: Generar el cliente de Prisma
+        run: pnpm exec prisma generate
+
+      - name: Validar el esquema de Prisma
+        run: pnpm exec prisma validate
+
+      - name: Revisión de tipos (código y tests)
+        run: pnpm exec tsc --noEmit -p tsconfig.json
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Tests unitarios
+        run: pnpm test
+
+      - name: Tests e2e
+        run: pnpm test:e2e
+
+      - name: Build
+        run: pnpm nest:build
+
+      # Importa el build con require(esm) desactivado, como en Vercel (ver scripts/verificar-esm.mjs)
+      - name: Compatibilidad con Vercel
+        run: pnpm verificar:esm

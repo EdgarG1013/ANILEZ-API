@@ -152,7 +152,7 @@ describe('AutenticacionService — correcciones de seguridad', () => {
 
   it('eliminarCuenta exige la contraseña en cuentas con contraseña', async () => {
     ctx.prisma.usuarios.findUnique.mockResolvedValue({ ...usuarioBase, password: await bcrypt.hash('Abcdefg1', 4) });
-    const sesion = { id: 'u1', nombre: 'ana', correo: 'ana@correo.com', iat: Math.floor(Date.now() / 1000) };
+    const sesion = { id: 'u1', nombre: 'ana', correo: 'ana@correo.com', iat: Math.floor(Date.now() / 1000), recordar: true };
     await expect(ctx.servicio.eliminarCuenta(sesion, { nombre: 'ana' })).rejects.toThrow(/contraseña/);
     await expect(ctx.servicio.eliminarCuenta(sesion, { nombre: 'ana', password: 'otra' })).rejects.toThrow();
     expect(ctx.prisma.usuarios.delete).not.toHaveBeenCalled();
@@ -163,11 +163,39 @@ describe('AutenticacionService — correcciones de seguridad', () => {
 
   it('eliminarCuenta en cuentas solo-OAuth exige un inicio de sesión reciente', async () => {
     ctx.prisma.usuarios.findUnique.mockResolvedValue({ ...usuarioBase, password: null });
-    const viejo = { id: 'u1', nombre: 'ana', correo: 'ana@correo.com', iat: Math.floor(Date.now() / 1000) - 3600 };
+    const viejo = { id: 'u1', nombre: 'ana', correo: 'ana@correo.com', iat: Math.floor(Date.now() / 1000) - 3600, recordar: true };
     await expect(ctx.servicio.eliminarCuenta(viejo, { nombre: 'ana' })).rejects.toThrow(/vuelve a entrar/);
   });
 
   it('verificarEmail con un token roto responde 400, no 500', async () => {
     await expect(ctx.servicio.verificarEmail('basura')).rejects.toMatchObject({ status: 400 });
+  });
+  describe('"Recuérdame"', () => {
+    const DIA = 24 * 60 * 60;
+    const duracion = (jwt: JwtService, token: string) => {
+      const p = jwt.decode<{ iat: number; exp: number; rec: boolean }>(token);
+      return { dias: Math.round((p.exp - p.iat) / DIA), rec: p.rec };
+    };
+    const conPassword = async () => ({ ...usuarioBase, password: await bcrypt.hash('Abcdefg1', 4) });
+
+    it('sin marcar: sesión de 1 día', async () => {
+      ctx.prisma.usuarios.findUnique.mockResolvedValue(await conPassword());
+      const res = await ctx.servicio.iniciarSesion({ correo: 'ana@correo.com', password: 'Abcdefg1' });
+      expect(duracion(ctx.jwt, res.data.token)).toEqual({ dias: 1, rec: false });
+    });
+
+    it('marcada: sesión de 30 días', async () => {
+      ctx.prisma.usuarios.findUnique.mockResolvedValue(await conPassword());
+      const res = await ctx.servicio.iniciarSesion({ correo: 'ana@correo.com', password: 'Abcdefg1', recordar: true });
+      expect(duracion(ctx.jwt, res.data.token)).toEqual({ dias: 30, rec: true });
+    });
+
+    it('cambiar la contraseña conserva la duración de la sesión actual', async () => {
+      ctx.prisma.usuarios.findUnique.mockResolvedValue(await conPassword());
+      ctx.prisma.usuarios.update.mockResolvedValue({ ...usuarioBase, sesion_version: 1 });
+      const sesionCorta = { id: 'u1', nombre: 'ana', correo: 'ana@correo.com', iat: 0, recordar: false };
+      const res = await ctx.servicio.cambiarContrasena(sesionCorta, { contrasenaActual: 'Abcdefg1', nuevaContrasena: 'Nuevo1234' });
+      expect(duracion(ctx.jwt, res.data.token)).toEqual({ dias: 1, rec: false });
+    });
   });
 });

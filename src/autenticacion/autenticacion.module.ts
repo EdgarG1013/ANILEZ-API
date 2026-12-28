@@ -18,6 +18,7 @@ import type { Entorno } from '../config/entorno.js';
       inject: [ConfigService],
       useFactory: (config: ConfigService<Entorno, true>) => ({
         secret: config.get('JWT_SECRET', { infer: true }),
+        // Respaldo: los tokens de sesión definen su duración según "Recuérdame" (1 o 30 días)
         signOptions: { expiresIn: '7d' },
       }),
     }),

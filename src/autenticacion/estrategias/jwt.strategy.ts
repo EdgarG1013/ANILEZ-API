@@ -12,6 +12,8 @@ export interface JwtPayload {
   ver?: number;
   /** Solo presente en tokens que NO son de acceso (p. ej. el código de intercambio OAuth) */
   tipo?: string;
+  /** "Recuérdame": define la duración de los tokens que se vuelvan a emitir en esta sesión */
+  rec?: boolean;
   iat?: number;
 }
 
@@ -21,6 +23,8 @@ export interface UsuarioAutenticado {
   correo: string;
   /** Momento (epoch en segundos) en que se emitió el token de esta petición */
   iat: number;
+  /** Si la sesión se inició con "Recuérdame" (los tokens anteriores a esto cuentan como sí) */
+  recordar: boolean;
 }
 
 @Injectable()
@@ -56,6 +60,7 @@ export class JwtEstrategia extends PassportStrategy(Strategy) {
       nombre: usuario.nombre,
       correo: usuario.correo,
       iat: payload.iat ?? 0,
+      recordar: payload.rec ?? true,
     };
   }
 }
