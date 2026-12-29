@@ -42,6 +42,12 @@ export const esquemaEntorno = z.object({
   MAIL_USERNAME: texto,
   MAIL_PASSWORD: texto,
   MAIL_FROM_ADDRESS: z.email().optional(),
+  // Remitente de los resúmenes de noticias (tiene que estar verificado en el proveedor SMTP)
+  MAIL_NOTICIAS_FROM: z.email().default('info@anilez.site'),
+
+  // Tareas periódicas (sincronizar noticias, enviar resúmenes): las llama un cron con
+  // "Authorization: Bearer <CRON_SECRET>". Sin definir, las tareas quedan deshabilitadas.
+  CRON_SECRET: z.string().trim().min(16, 'debe tener al menos 16 caracteres').optional(),
 
   // Servidor
   PORT: z.coerce.number().int().positive().default(8000),

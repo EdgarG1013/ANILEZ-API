@@ -1,0 +1,60 @@
+# Tareas periódicas de noticias: cada hora guarda las noticias nuevas de Tenrai, crea las
+# notificaciones de los títulos de cada biblioteca y envía los resúmenes por correo que ya tocan.
+#
+# Requiere en el repositorio (Settings → Secrets and variables → Actions):
+#   - secreto CRON_SECRET: el mismo valor que la variable CRON_SECRET de la API en Vercel
+#   - variable API_URL (opcional): por defecto https://api.anilez.site
+#
+# GitHub solo ejecuta los workflows programados desde la rama por defecto (main).
+name: Noticias
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+# Nunca dos ejecuciones a la vez (evita procesar las mismas noticias en paralelo)
+concurrency:
+  group: tareas-noticias
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  noticias:
+    name: Sincronizar noticias y enviar resúmenes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      API_URL: ${{ vars.API_URL || 'https://api.anilez.site' }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+
+    steps:
+      - name: Comprobar configuración
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::Falta el secreto CRON_SECRET en el repositorio"
+            exit 1
+          fi
+
+      # Cada llamada procesa lo que alcanza en ~9 s. Si quedan pendientes (p. ej. la carga
+      # inicial de los últimos 30 días), se repite hasta 8 veces en la misma ejecución.
+      - name: Sincronizar noticias
+        run: |
+          for i in $(seq 1 8); do
+            respuesta=$(curl -fsS --max-time 30 -X POST \
+              -H "Authorization: Bearer $CRON_SECRET" \
+              "$API_URL/api/tareas/noticias/sincronizar")
+            echo "$respuesta"
+            echo "$respuesta" | grep -q '"pendientes":true' || break
+          done
+
+      - name: Enviar resúmenes por correo
+        run: |
+          for i in $(seq 1 4); do
+            respuesta=$(curl -fsS --max-time 30 -X POST \
+              -H "Authorization: Bearer $CRON_SECRET" \
+              "$API_URL/api/tareas/noticias/correos")
+            echo "$respuesta"
+            echo "$respuesta" | grep -q '"pendientes":true' || break
+          done

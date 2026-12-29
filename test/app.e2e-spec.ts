@@ -17,6 +17,7 @@ Object.assign(process.env, {
   MAIL_USERNAME: 'x',
   MAIL_PASSWORD: 'x',
   FRONTEND_URL: 'http://localhost:3000',
+  CRON_SECRET: 'secreto-cron-e2e-0123456789',
 });
 
 const { AppModule } = await import('../src/app.module.js');
@@ -55,6 +56,25 @@ describe('API (e2e, base de datos simulada)', () => {
     expect(res.body).toEqual({ ok: false, statusCode: 401, mensaje: 'Debes iniciar sesión para continuar.' });
     await request(app.getHttpServer()).get('/api/lista').expect(401);
     await request(app.getHttpServer()).get('/api/listas-personalizadas').expect(401);
+    await request(app.getHttpServer()).get('/api/notificaciones').expect(401);
+    await request(app.getHttpServer()).get('/api/noticias/biblioteca').expect(401);
+  });
+
+  it('las tareas programadas exigen el CRON_SECRET', async () => {
+    const servidor = app.getHttpServer();
+    await request(servidor).post('/api/tareas/noticias/sincronizar').expect(401);
+    await request(servidor).post('/api/tareas/noticias/correos').set('Authorization', 'Bearer otro').expect(401);
+  });
+
+  it('la baja de correos valida el enlace y pide confirmar antes de aplicarla', async () => {
+    const servidor = app.getHttpServer();
+    await request(servidor).get('/api/notificaciones/baja?u=no-es-uuid&f=abc').expect(400);
+    const res = await request(servidor)
+      .get('/api/notificaciones/baja')
+      .query({ u: '11111111-1111-4111-8111-111111111111', f: 'a'.repeat(64) })
+      .expect(200);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.text).toContain('<form method="post"');
   });
 
   it('las respuestas privadas no se cachean', async () => {

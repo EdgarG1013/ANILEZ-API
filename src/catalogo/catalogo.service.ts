@@ -1,16 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import axios, { AxiosResponse } from 'axios';
-
-// ─── Rate-limiting y cola de peticiones a Tenrai ─────────────────────────────
-// Tenrai/Jikan limita a ~3 req/s. Encolamos y reintentamos ante 429/5xx.
-
-const TENRAI_BASE = 'https://api.tenrai.org/v1';
-const MAX_INTENTOS = 3;
-const REINTENTABLES = [429, 503, 504];
-const esperar = (ms: number) => new Promise(r => setTimeout(r, ms));
-
-let cola: Promise<unknown> = Promise.resolve();
+// Las peticiones a Tenrai pasan por la cola compartida (límite de 4 req/s, reintentos ante 429/5xx)
+import { pedirTenrai } from '../compartido/tenrai.js';
 
 // ─── Tipos internos de la API de Tenrai ──────────────────────────────────────
 
@@ -281,33 +272,6 @@ export class CatalogoService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  // ─── PETICIÓN CON RATE-LIMITING ───────────────────────────────────────────
-
-  private async pedirTenrai<T>(endpoint: string): Promise<T> {
-    const ejecutar = async (): Promise<T> => {
-      for (let i = 0; i < MAX_INTENTOS; i++) {
-        try {
-          const res: AxiosResponse<T> = await axios.get(`${TENRAI_BASE}${endpoint}`, {
-            timeout: 15000,
-          });
-          return res.data;
-        } catch (err: unknown) {
-          const status = (err as { response?: { status?: number } })?.response?.status;
-          if (status && REINTENTABLES.includes(status) && i < MAX_INTENTOS - 1) {
-            await esperar(1000 * Math.pow(2, i));
-            continue;
-          }
-          throw err;
-        }
-      }
-      throw new Error('La API de Tenrai no respondió tras los reintentos');
-    };
-
-    const siguiente = cola.then(ejecutar);
-    cola = siguiente.then(() => esperar(350), () => esperar(350));
-    return siguiente;
-  }
-
   // ─── HELPERS DE MAPEO ────────────────────────────────────────────────────
 
   private normalizarEntrada(e: JikanEntrada, medio: 'anime' | 'manga'): CatalogoItem {
@@ -442,7 +406,7 @@ export class CatalogoService {
       p.set('sort', dir);
     }
 
-    const json = await this.pedirTenrai<{
+    const json = await pedirTenrai<{
       data: JikanEntrada[];
       pagination?: {
         current_page?: number;
@@ -464,11 +428,11 @@ export class CatalogoService {
   async obtenerDetalleAnime(id: number): Promise<AnimeDetalle> {
     const [{ data: base }, { data: personajes }, { data: episodios }, { data: relaciones }, { data: recomendaciones }] =
       await Promise.all([
-        this.pedirTenrai<{ data: ApiAnime }>(`/anime/${id}/full`),
-        this.pedirTenrai<{ data: ApiCharacter[] }>(`/anime/${id}/characters`),
-        this.pedirTenrai<{ data: ApiEpisode[] }>(`/anime/${id}/episodes`),
-        this.pedirTenrai<{ data: ApiRelation[] }>(`/anime/${id}/relations`),
-        this.pedirTenrai<{ data: ApiRecommendation[] }>(`/anime/${id}/recommendations`),
+        pedirTenrai<{ data: ApiAnime }>(`/anime/${id}/full`),
+        pedirTenrai<{ data: ApiCharacter[] }>(`/anime/${id}/characters`),
+        pedirTenrai<{ data: ApiEpisode[] }>(`/anime/${id}/episodes`),
+        pedirTenrai<{ data: ApiRelation[] }>(`/anime/${id}/relations`),
+        pedirTenrai<{ data: ApiRecommendation[] }>(`/anime/${id}/recommendations`),
       ]);
 
     const detalle = this.mapearAnimeDetalle(base);
@@ -496,7 +460,7 @@ export class CatalogoService {
     detalle.relacionados = (
       await Promise.allSettled(
         idsRelacionados.map(async relId => {
-          const { data: rel } = await this.pedirTenrai<{ data: ApiAnime }>(`/anime/${relId}`);
+          const { data: rel } = await pedirTenrai<{ data: ApiAnime }>(`/anime/${relId}`);
           return {
             id: relId,
             title: rel.title || 'Sin título',
@@ -522,7 +486,7 @@ export class CatalogoService {
     detalle.similares = (
       await Promise.allSettled(
         idsSimilares.map(async recId => {
-          const { data: rec } = await this.pedirTenrai<{ data: ApiAnime }>(`/anime/${recId}`);
+          const { data: rec } = await pedirTenrai<{ data: ApiAnime }>(`/anime/${recId}`);
           return {
             id: recId,
             title: rec.title || 'Sin título',
@@ -544,9 +508,9 @@ export class CatalogoService {
 
   async obtenerDetalleManga(id: number): Promise<MangaDetalle> {
     const [{ data: base }, { data: recomendaciones }, { data: personajes }] = await Promise.all([
-      this.pedirTenrai<{ data: ApiManga }>(`/manga/${id}/full`),
-      this.pedirTenrai<{ data: ApiRecommendation[] }>(`/manga/${id}/recommendations`),
-      this.pedirTenrai<{ data: ApiCharacter[] }>(`/manga/${id}/characters`),
+      pedirTenrai<{ data: ApiManga }>(`/manga/${id}/full`),
+      pedirTenrai<{ data: ApiRecommendation[] }>(`/manga/${id}/recommendations`),
+      pedirTenrai<{ data: ApiCharacter[] }>(`/manga/${id}/characters`),
     ]);
 
     const detalle = this.mapearMangaDetalle(base);
@@ -682,7 +646,7 @@ export class CatalogoService {
   async obtenerNoticias(cantidad = 5): Promise<Noticia[]> {
     return this.obtenerConCache(`noticias:${cantidad}`, 2 * 60 * 60 * 1000, async () => {
       try {
-        const json = await this.pedirTenrai<{ data: JikanNoticia[] }>(`/news?limit=${cantidad}`);
+        const json = await pedirTenrai<{ data: JikanNoticia[] }>(`/news?limit=${cantidad}`);
         return (json.data || []).map(n => ({
           id: n.mal_id,
           titulo: n.title,
@@ -711,7 +675,7 @@ export class CatalogoService {
     p.set('limit', '20');
     p.set('sfw', sfw ? 'true' : 'false');
 
-    const json = await this.pedirTenrai<{
+    const json = await pedirTenrai<{
       data: JikanEntrada[];
       pagination?: {
         current_page?: number;
@@ -745,7 +709,7 @@ export class CatalogoService {
   // ─── INFO BÁSICA (para EstadoPage) ──────────────────────────────────────
 
   async obtenerBasico(medio: 'anime' | 'manga', id: number): Promise<{ id: number; title: string; img: string; total: number | null }> {
-    const json = await this.pedirTenrai<{ data: ApiAnime | ApiManga }>(`/${medio}/${id}`);
+    const json = await pedirTenrai<{ data: ApiAnime | ApiManga }>(`/${medio}/${id}`);
     const d = json.data;
     const img = d.images?.jpg?.large_image_url || d.images?.jpg?.image_url || '';
     const total = medio === 'anime'

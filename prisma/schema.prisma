@@ -33,6 +33,7 @@ model usuarios {
   listas_externas lista_externa[]
   grupos         grupo[]
   listas_personalizadas lista_personalizada[]
+  notificaciones notificacion[]
 
   @@map("usuarios")
 }
@@ -44,6 +45,11 @@ model preferencias {
   id           String   @id @default(uuid()) @db.Uuid
   usuarioId    String   @unique @map("usuario_id") @db.Uuid
   sfw          Boolean  @default(true)
+  // Notificaciones en la app de las noticias de los títulos de la biblioteca
+  notifNoticias Boolean @default(true) @map("notif_noticias")
+  // Resumen por correo de esas noticias: "nunca" | "diario" | "semanal"
+  correoNoticias String @default("diario") @map("correo_noticias") @db.VarChar(10)
+  ultimoCorreoNoticias DateTime? @map("ultimo_correo_noticias")
   creadoEn     DateTime @default(now()) @map("creado_en")
   actualizadoEn DateTime @updatedAt @map("actualizado_en")
 
@@ -92,6 +98,8 @@ model lista {
 
   @@unique([usuarioId, tenraiId, medio])
   @@index([usuarioId])
+  // Cruce con noticias_relaciones (notificaciones y "noticias de mi biblioteca")
+  @@index([tenraiId, medio])
   @@map("listas")
 }
 
@@ -281,4 +289,60 @@ model lista_personalizada_item {
   @@index([listaId])
   @@index([entradaId])
   @@map("listas_personalizadas_items")
+}
+
+// ============================================================
+// NOTICIAS (copia local de las noticias de Tenrai/MyAnimeList)
+// ============================================================
+// Las guarda la tarea periódica (POST /tareas/noticias/sincronizar) junto con los anime y
+// manga de los que tratan, para cruzarlas con las bibliotecas sin volver a pedirlas a Tenrai.
+model noticia {
+  id          Int      @id // mal_id de la noticia
+  titulo      String   @db.VarChar(300)
+  extracto    String   @default("") @db.Text
+  img         String?  @db.Text
+  autor       String?  @db.VarChar(60)
+  url         String   @db.Text
+  publicadaEn DateTime @map("publicada_en")
+  creadoEn    DateTime @default(now()) @map("creado_en")
+
+  relaciones     noticia_relacion[]
+  notificaciones notificacion[]
+
+  @@index([publicadaEn])
+  @@map("noticias")
+}
+
+model noticia_relacion {
+  noticiaId Int    @map("noticia_id")
+  medio     String @db.VarChar(10)
+  tenraiId  String @map("tenrai_id") @db.VarChar(50)
+  nombre    String @db.VarChar(300)
+
+  noticia noticia @relation(fields: [noticiaId], references: [id], onDelete: Cascade)
+
+  @@id([noticiaId, medio, tenraiId])
+  @@index([tenraiId, medio])
+  @@map("noticias_relaciones")
+}
+
+// ============================================================
+// NOTIFICACIONES (una por usuario y noticia de su biblioteca)
+// ============================================================
+model notificacion {
+  id               String   @id @default(uuid()) @db.Uuid
+  usuarioId        String   @map("usuario_id") @db.Uuid
+  noticiaId        Int      @map("noticia_id")
+  // Títulos de la biblioteca del usuario de los que trata la noticia
+  titulos          String[]
+  leida            Boolean  @default(false)
+  enviadaPorCorreo Boolean  @default(false) @map("enviada_por_correo")
+  creadoEn         DateTime @default(now()) @map("creado_en")
+
+  usuario usuarios @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  noticia noticia  @relation(fields: [noticiaId], references: [id], onDelete: Cascade)
+
+  @@unique([usuarioId, noticiaId])
+  @@index([usuarioId, creadoEn])
+  @@map("notificaciones")
 }
