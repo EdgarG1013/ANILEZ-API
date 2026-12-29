@@ -25,6 +25,7 @@ import { ConfirmarCambioCorreoDto } from './dto/confirmar-cambio-correo.dto.js';
 import { CambiarContrasenaDto } from './dto/cambiar-contrasena.dto.js';
 import { EstablecerContrasenaDto } from './dto/establecer-contrasena.dto.js';
 import { EliminarCuentaDto } from './dto/eliminar-cuenta.dto.js';
+import type { ActualizarPreferenciasDto } from './dto/actualizar-preferencias.dto.js';
 import type { JwtPayload, UsuarioAutenticado } from './estrategias/jwt.strategy.js';
 import type { PropositoToken } from './utils/token.util.js';
 import type { ImagenValidada } from '../compartido/imagen.util.js';
@@ -453,14 +454,18 @@ export class AutenticacionService {
   // ============================================================
   // ACTUALIZAR PREFERENCIAS
   // ============================================================
-  async actualizarPreferencias(usuarioId: string, sfw?: boolean) {
-    const updateData: Record<string, unknown> = {};
-    if (sfw !== undefined) updateData.sfw = sfw;
+  async actualizarPreferencias(usuarioId: string, dto: ActualizarPreferenciasDto) {
+    // Solo los campos enviados; el resto queda como estaba (o con su valor por defecto)
+    const cambios = {
+      ...(dto.sfw !== undefined && { sfw: dto.sfw }),
+      ...(dto.notifNoticias !== undefined && { notifNoticias: dto.notifNoticias }),
+      ...(dto.correoNoticias !== undefined && { correoNoticias: dto.correoNoticias }),
+    };
 
     const preferencias = await this.prisma.preferencias.upsert({
       where: { usuarioId },
-      update: updateData,
-      create: { usuarioId, sfw: sfw ?? true },
+      update: cambios,
+      create: { usuarioId, ...cambios },
     });
 
     return {

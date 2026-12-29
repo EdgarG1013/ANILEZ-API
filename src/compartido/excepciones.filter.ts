@@ -35,6 +35,10 @@ function traducir(statusCode: number, mensaje: string): string {
   return mensaje;
 }
 
+// En objetos anidados, ValidationPipe antepone la ruta del campo al mensaje ("datos.personajes.0.Falta…").
+// Si el mensaje es uno propio (empieza en mayúscula), se quita la ruta para mostrarlo tal cual.
+export const sinRutaDeCampo = (mensaje: string) => mensaje.replace(/^(?:[\w$]+\.)+(?=[A-ZÁÉÍÓÚÑ¿¡])/u, '');
+
 const RUTAS_CALLBACK_OAUTH = /\/auth\/(google|discord)\/callback/;
 
 @Catch()
@@ -83,11 +87,12 @@ export class FiltroExcepciones implements ExceptionFilter {
         : (respuesta as { message?: string | string[] }).message ?? excepcion.message;
 
     if (Array.isArray(mensajeOriginal)) {
+      const errores = mensajeOriginal.map(sinRutaDeCampo);
       return {
         ok: false,
         statusCode,
-        mensaje: mensajeOriginal[0] ?? 'Datos inválidos',
-        errores: mensajeOriginal,
+        mensaje: errores[0] ?? 'Datos inválidos',
+        errores,
       };
     }
 

@@ -41,6 +41,9 @@
 
 - **Autenticación completa:** registro con verificación de correo, login con contraseña, Google o Discord, recuperación de contraseña, cambio de correo y eliminación de cuenta.
 - **Biblioteca personal:** títulos con estado, progreso, puntuación, favoritos, notas y etiquetas. Las portadas se respaldan en Supabase Storage.
+- **Listas personalizadas:** listas con nombre propio que mezclan anime y manga y comparten el estado y el progreso de la biblioteca.
+- **Títulos propios:** anime y manga creados a mano (fuera del catálogo) con la misma ficha que el detalle del catálogo, imágenes subidas a Storage y seguimiento propio.
+- **Noticias y notificaciones:** noticias de MyAnimeList (vía Tenrai) con detalle completo. Cada hora una tarea guarda las nuevas, las cruza con las bibliotecas y crea notificaciones; cada usuario recibe además un resumen por correo diario o semanal (o ninguno), con baja de un clic.
 - **Grupos:** colecciones con portada y listas ordenables, que admiten títulos que no están en la biblioteca.
 - **Catálogo:** búsqueda con filtros, detalle de anime y manga, temporada actual, top, próximos estrenos y noticias. Usa caché en memoria y en la CDN, y una cola con reintentos hacia Tenrai.
 - **Configuración validada al arrancar** con zod: si falta una variable, la API no levanta y dice cuál falta.
@@ -107,6 +110,8 @@ Se validan al arrancar en [`src/config/entorno.ts`](src/config/entorno.ts). En e
 | `MAIL_HOST` / `MAIL_USERNAME` / `MAIL_PASSWORD` | ✅ | Servidor SMTP |
 | `MAIL_PORT` | | Puerto SMTP · `587` |
 | `MAIL_FROM_ADDRESS` | | Remitente (si falta se usa `MAIL_USERNAME`) |
+| `MAIL_NOTICIAS_FROM` | | Remitente de los resúmenes de noticias · `info@anilez.site` (debe estar verificado en el proveedor SMTP) |
+| `CRON_SECRET` | | Secreto de las tareas programadas (16+ caracteres). Sin definir, las tareas quedan deshabilitadas |
 | `PORT` | | Puerto en local · `8000` |
 
 ## Scripts
@@ -163,6 +168,77 @@ Todas las rutas llevan el prefijo `/api`. 🔒 indica que requieren `Authorizati
 | `PATCH` | `/lista/:id` | Actualiza estado, progreso, puntuación, notas… |
 | `DELETE` | `/lista/:id` | Quita un título |
 | `GET` | `/lista/estadisticas` | Totales por estado y favoritos |
+
+</details>
+
+<details>
+<summary><b>Listas personalizadas</b> · <code>/listas-personalizadas</code> 🔒</summary>
+
+Listas con nombre propio (fuera de los grupos). Cada item referencia un título de la biblioteca, así que comparte su estado, progreso y favorito.
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/listas-personalizadas` | Listas del usuario con sus items |
+| `POST` | `/listas-personalizadas` | Crea una lista (`nombre` único por usuario, máximo 60 caracteres; `descripcion` opcional) |
+| `PATCH` | `/listas-personalizadas/:id` | Renombra o cambia la descripción |
+| `DELETE` | `/listas-personalizadas/:id` | Elimina la lista (los títulos siguen en la biblioteca) |
+| `POST` | `/listas-personalizadas/:id/items` | Agrega un título de la biblioteca (`entradaId`) |
+| `PATCH` | `/listas-personalizadas/:id/items` | Reordena (`entradaIds` en el orden deseado) |
+| `DELETE` | `/listas-personalizadas/:id/items/:entradaId` | Quita el título de la lista |
+
+</details>
+
+<details>
+<summary><b>Títulos propios</b> · <code>/titulos-propios</code> 🔒</summary>
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/titulos-propios` | Resumen de los títulos del usuario (sin la ficha completa) |
+| `GET` | `/titulos-propios/:id` | Ficha completa y seguimiento |
+| `POST` | `/titulos-propios` | Crea un título (`medio`, `datos` con la forma del detalle del catálogo; solo `datos.titulo` es obligatorio). Máximo 300 por usuario |
+| `PATCH` | `/titulos-propios/:id` | Reemplaza la ficha (`datos`) y/o cambia el seguimiento (`estado`, `progreso`, `puntuacion`, `favorito`, `notas`) |
+| `DELETE` | `/titulos-propios/:id` | Elimina el título y las imágenes que se subieron para él |
+| `POST` | `/titulos-propios/imagenes` | Sube una imagen (`archivo`, máx. 4 MB) a `propios/{usuario}/` y devuelve su URL. 40 cada 10 min |
+
+</details>
+
+<details>
+<summary><b>Noticias</b> · <code>/noticias</code> (público, cacheado en la CDN)</summary>
+
+Noticias de MyAnimeList vía Tenrai, en inglés.
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/noticias` | Listado paginado (`pagina`, `q`, `etiqueta`, `sfw`) |
+| `GET` | `/noticias/etiquetas` | Etiquetas más usadas |
+| `GET` | `/noticias/:id` | Noticia completa (HTML original) y títulos relacionados |
+| `GET` | `/noticias/biblioteca` 🔒 | Noticias de los títulos de la biblioteca del usuario |
+
+</details>
+
+<details>
+<summary><b>Notificaciones</b> · <code>/notificaciones</code> 🔒</summary>
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/notificaciones` | Las más recientes y cuántas hay sin leer |
+| `PATCH` | `/notificaciones/:id/leida` | Marca una como leída |
+| `PATCH` | `/notificaciones/leidas` | Marca todas como leídas |
+| `GET` · `POST` | `/notificaciones/baja?u=&f=` | Baja de los correos con el enlace firmado del correo (sin sesión). `GET` pide confirmar; `POST` la aplica (también la usa `List-Unsubscribe-Post`) |
+
+Las preferencias (`notifNoticias`, `correoNoticias`: `nunca` · `diario` · `semanal`) se cambian con `PATCH /auth/preferencias`.
+
+</details>
+
+<details>
+<summary><b>Tareas programadas</b> · <code>/tareas/noticias</code> (<code>Authorization: Bearer CRON_SECRET</code>)</summary>
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `POST` | `/tareas/noticias/sincronizar` | Guarda las noticias nuevas y crea las notificaciones |
+| `POST` | `/tareas/noticias/correos` | Envía los resúmenes por correo que ya tocan |
+
+Las llama cada hora el workflow `.github/workflows/noticias.yml`. Cada llamada trabaja ~9 s y responde `pendientes: true` si quedó trabajo, para que el workflow la repita.
 
 </details>
 
@@ -224,9 +300,12 @@ src/
 │   ├── guards/
 │   └── dto/
 ├── lista/                # Biblioteca personal
-├── grupo/                # Grupos, listas personalizadas e items
-├── catalogo/             # Catálogo (Tenrai) con caché y cola de peticiones
-├── compartido/           # Interceptor de respuesta, filtro de errores, validación de imágenes
+├── lista-personalizada/  # Listas personalizadas (sección propia del panel)
+├── titulo-propio/        # Títulos propios (anime y manga creados a mano)
+├── grupo/                # Grupos, sus listas e items
+├── catalogo/             # Catálogo (Tenrai) con caché
+├── noticias/             # Noticias, notificaciones, resumen por correo y tareas programadas
+├── compartido/           # Interceptor de respuesta, filtro de errores, validación de imágenes, cliente de Tenrai
 ├── config/entorno.ts     # Esquema y validación de variables de entorno
 ├── supabase/             # Cliente único de Supabase Storage
 ├── prisma/               # PrismaService
@@ -256,7 +335,8 @@ La API corre en **[Vercel](https://vercel.com)** como función serverless: `api/
 
 1. Configura las [variables de entorno](#variables-de-entorno) en el proyecto de Vercel.
 2. **Antes de desplegar una versión con migraciones nuevas**, aplícalas: `pnpm exec prisma migrate deploy`.
-3. Cada push a la rama de producción compila (`pnpm nest:build`), verifica que las dependencias sean compatibles con el runtime (`pnpm verificar:esm`) y despliega.
+3. Para las noticias: define `CRON_SECRET` en Vercel y el mismo valor como secreto `CRON_SECRET` del repositorio en GitHub (el workflow `noticias.yml` corre desde `main`).
+4. Cada push a la rama de producción compila (`pnpm nest:build`), verifica que las dependencias sean compatibles con el runtime (`pnpm verificar:esm`) y despliega.
 
 > [!IMPORTANT]
 > El frontend y la API deben desplegarse en versiones compatibles: el formato de respuesta y el flujo de OAuth dependen de ambos lados.

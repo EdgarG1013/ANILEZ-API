@@ -8,7 +8,10 @@ import { SupabaseModule } from './supabase/supabase.module.js';
 import { AutenticacionModule } from './autenticacion/autenticacion.module.js';
 import { ListaModule } from './lista/lista.module.js';
 import { GrupoModule } from './grupo/grupo.module.js';
+import { ListaPersonalizadaModule } from './lista-personalizada/lista-personalizada.module.js';
 import { CatalogoModule } from './catalogo/catalogo.module.js';
+import { NoticiasModule } from './noticias/noticias.module.js';
+import { TituloPropioModule } from './titulo-propio/titulo-propio.module.js';
 import { RespuestaInterceptor } from './compartido/respuesta.interceptor.js';
 import { FiltroExcepciones } from './compartido/excepciones.filter.js';
 
@@ -21,7 +24,10 @@ import { FiltroExcepciones } from './compartido/excepciones.filter.js';
     AutenticacionModule,
     ListaModule,
     GrupoModule,
+    ListaPersonalizadaModule,
     CatalogoModule,
+    NoticiasModule,
+    TituloPropioModule,
   ],
   providers: [
     // Registrados aquí (y no en main.ts) para que también apliquen en los tests e2e

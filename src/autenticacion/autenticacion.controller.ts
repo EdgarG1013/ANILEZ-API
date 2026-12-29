@@ -118,10 +118,7 @@ export class AutenticacionController {
     @Request() req: { user: { id: string } },
     @Body() dto: ActualizarPreferenciasDto,
   ) {
-    return this.autenticacionService.actualizarPreferencias(
-      req.user.id,
-      dto.sfw,
-    );
+    return this.autenticacionService.actualizarPreferencias(req.user.id, dto);
   }
 
   // PATCH /auth/avatar (protegido) — Subir foto de perfil

@@ -17,6 +17,7 @@ Object.assign(process.env, {
   MAIL_USERNAME: 'x',
   MAIL_PASSWORD: 'x',
   FRONTEND_URL: 'http://localhost:3000',
+  CRON_SECRET: 'secreto-cron-e2e-0123456789',
 });
 
 const { AppModule } = await import('../src/app.module.js');
@@ -41,7 +42,9 @@ describe('API (e2e, base de datos simulada)', () => {
     // Pipe, interceptor, filtro y Cache-Control vienen de AppModule; aquí solo el prefijo, como en main.ts
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('/api');
-    await app.init();
+    // Escuchar una sola vez en un puerto efímero: así supertest reutiliza esta dirección en vez
+    // de abrir el servidor en cada petición (lo que en Linux puede cortar conexiones)
+    await app.listen(0);
   });
 
   afterAll(async () => {
@@ -52,6 +55,28 @@ describe('API (e2e, base de datos simulada)', () => {
     const res = await request(app.getHttpServer()).get('/api/auth/perfil').expect(401);
     expect(res.body).toEqual({ ok: false, statusCode: 401, mensaje: 'Debes iniciar sesión para continuar.' });
     await request(app.getHttpServer()).get('/api/lista').expect(401);
+    await request(app.getHttpServer()).get('/api/listas-personalizadas').expect(401);
+    await request(app.getHttpServer()).get('/api/notificaciones').expect(401);
+    await request(app.getHttpServer()).get('/api/noticias/biblioteca').expect(401);
+    await request(app.getHttpServer()).get('/api/titulos-propios').expect(401);
+    await request(app.getHttpServer()).post('/api/titulos-propios/imagenes').expect(401);
+  });
+
+  it('las tareas programadas exigen el CRON_SECRET', async () => {
+    const servidor = app.getHttpServer();
+    await request(servidor).post('/api/tareas/noticias/sincronizar').expect(401);
+    await request(servidor).post('/api/tareas/noticias/correos').set('Authorization', 'Bearer otro').expect(401);
+  });
+
+  it('la baja de correos valida el enlace y pide confirmar antes de aplicarla', async () => {
+    const servidor = app.getHttpServer();
+    await request(servidor).get('/api/notificaciones/baja?u=no-es-uuid&f=abc').expect(400);
+    const res = await request(servidor)
+      .get('/api/notificaciones/baja')
+      .query({ u: '11111111-1111-4111-8111-111111111111', f: 'a'.repeat(64) })
+      .expect(200);
+    expect(res.headers['content-type']).toContain('text/html');
+    expect(res.text).toContain('<form method="post"');
   });
 
   it('las respuestas privadas no se cachean', async () => {
@@ -75,14 +100,20 @@ describe('API (e2e, base de datos simulada)', () => {
   });
 
   it('aplica rate limit al login con mensaje en español', async () => {
-    const intentos = Array.from({ length: 12 }, () =>
-      request(app.getHttpServer())
+    // En secuencia, no en paralelo: con el servidor sin escuchar, supertest hace listen() en
+    // cada petición y varias simultáneas sobre el mismo servidor dan ECONNRESET en Linux (CI).
+    // El login permite 10 intentos por minuto; la petición 11 (o antes, si otros tests ya
+    // sumaron intentos) debe responder 429.
+    let limitada: request.Response | undefined;
+    for (let i = 0; i < 12 && !limitada; i++) {
+      const res = await request(app.getHttpServer())
         .post('/api/auth/iniciar-sesion')
-        .send({ correo: 'ana@correo.com', password: 'x' }),
-    );
-    const respuestas = await Promise.all(intentos);
-    const limitada = respuestas.find((r) => r.status === 429);
-    expect(limitada?.body.mensaje).toMatch(/Demasiados intentos/);
+        .send({ correo: 'ana@correo.com', password: 'Abcdefg1' });
+      if (res.status === 429) limitada = res;
+      else expect(res.status).toBe(401); // usuario inexistente en la base simulada
+    }
+    expect(limitada?.body).toMatchObject({ ok: false, statusCode: 429, mensaje: expect.stringMatching(/Demasiados intentos/) });
+    expect(limitada?.headers['retry-after']).toBeDefined();
   });
 });
 
