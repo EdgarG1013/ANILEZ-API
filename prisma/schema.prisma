@@ -34,6 +34,7 @@ model usuarios {
   grupos         grupo[]
   listas_personalizadas lista_personalizada[]
   notificaciones notificacion[]
+  titulos_propios titulo_propio[]
 
   @@map("usuarios")
 }
@@ -345,4 +346,30 @@ model notificacion {
   @@unique([usuarioId, noticiaId])
   @@index([usuarioId, creadoEn])
   @@map("notificaciones")
+}
+
+// ============================================================
+// TÍTULOS PROPIOS (anime y manga que el usuario crea a mano, fuera del catálogo)
+// ============================================================
+// `datos` guarda la ficha con la misma forma que el detalle del catálogo (AnimeDetalle o
+// MangaDetalle, sin id) para mostrarla con los mismos componentes. Las columnas sueltas son el
+// seguimiento del usuario (como en `listas`) y lo necesario para listar sin leer el JSON.
+model titulo_propio {
+  id            String   @id @default(uuid()) @db.Uuid
+  usuarioId     String   @map("usuario_id") @db.Uuid
+  medio         String   @db.VarChar(10)
+  titulo        String   @db.VarChar(200)
+  datos         Json
+  estado        String   @db.VarChar(20)
+  progreso      Int      @default(0)
+  puntuacion    Int      @default(0)
+  favorito      Boolean  @default(false)
+  notas         String   @default("") @db.Text
+  creadoEn      DateTime @default(now()) @map("creado_en")
+  actualizadoEn DateTime @updatedAt @map("actualizado_en")
+
+  usuario usuarios @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@map("titulos_propios")
 }

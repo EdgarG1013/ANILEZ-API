@@ -42,6 +42,7 @@
 - **Autenticación completa:** registro con verificación de correo, login con contraseña, Google o Discord, recuperación de contraseña, cambio de correo y eliminación de cuenta.
 - **Biblioteca personal:** títulos con estado, progreso, puntuación, favoritos, notas y etiquetas. Las portadas se respaldan en Supabase Storage.
 - **Listas personalizadas:** listas con nombre propio que mezclan anime y manga y comparten el estado y el progreso de la biblioteca.
+- **Títulos propios:** anime y manga creados a mano (fuera del catálogo) con la misma ficha que el detalle del catálogo, imágenes subidas a Storage y seguimiento propio.
 - **Noticias y notificaciones:** noticias de MyAnimeList (vía Tenrai) con detalle completo. Cada hora una tarea guarda las nuevas, las cruza con las bibliotecas y crea notificaciones; cada usuario recibe además un resumen por correo diario o semanal (o ninguno), con baja de un clic.
 - **Grupos:** colecciones con portada y listas ordenables, que admiten títulos que no están en la biblioteca.
 - **Catálogo:** búsqueda con filtros, detalle de anime y manga, temporada actual, top, próximos estrenos y noticias. Usa caché en memoria y en la CDN, y una cola con reintentos hacia Tenrai.
@@ -188,6 +189,20 @@ Listas con nombre propio (fuera de los grupos). Cada item referencia un título 
 </details>
 
 <details>
+<summary><b>Títulos propios</b> · <code>/titulos-propios</code> 🔒</summary>
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/titulos-propios` | Resumen de los títulos del usuario (sin la ficha completa) |
+| `GET` | `/titulos-propios/:id` | Ficha completa y seguimiento |
+| `POST` | `/titulos-propios` | Crea un título (`medio`, `datos` con la forma del detalle del catálogo; solo `datos.titulo` es obligatorio). Máximo 300 por usuario |
+| `PATCH` | `/titulos-propios/:id` | Reemplaza la ficha (`datos`) y/o cambia el seguimiento (`estado`, `progreso`, `puntuacion`, `favorito`, `notas`) |
+| `DELETE` | `/titulos-propios/:id` | Elimina el título y las imágenes que se subieron para él |
+| `POST` | `/titulos-propios/imagenes` | Sube una imagen (`archivo`, máx. 4 MB) a `propios/{usuario}/` y devuelve su URL. 40 cada 10 min |
+
+</details>
+
+<details>
 <summary><b>Noticias</b> · <code>/noticias</code> (público, cacheado en la CDN)</summary>
 
 Noticias de MyAnimeList vía Tenrai, en inglés.
@@ -286,6 +301,7 @@ src/
 │   └── dto/
 ├── lista/                # Biblioteca personal
 ├── lista-personalizada/  # Listas personalizadas (sección propia del panel)
+├── titulo-propio/        # Títulos propios (anime y manga creados a mano)
 ├── grupo/                # Grupos, sus listas e items
 ├── catalogo/             # Catálogo (Tenrai) con caché
 ├── noticias/             # Noticias, notificaciones, resumen por correo y tareas programadas

@@ -49,6 +49,10 @@ async function crearApp(): Promise<NestExpressApplication> {
   // prefijo y las rutas inexistentes devolvían el HTML por defecto de Express en vez de JSON.
   app.setGlobalPrefix('/api');
 
+  // Las fichas de títulos propios pueden traer cientos de episodios: 1 MB en vez de los 100 KB
+  // por defecto (sigue muy por debajo del límite de ~4,5 MB del cuerpo en Vercel)
+  app.useBodyParser('json', { limit: '1mb' });
+
   await app.init();
   return app;
 }

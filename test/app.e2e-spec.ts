@@ -58,6 +58,8 @@ describe('API (e2e, base de datos simulada)', () => {
     await request(app.getHttpServer()).get('/api/listas-personalizadas').expect(401);
     await request(app.getHttpServer()).get('/api/notificaciones').expect(401);
     await request(app.getHttpServer()).get('/api/noticias/biblioteca').expect(401);
+    await request(app.getHttpServer()).get('/api/titulos-propios').expect(401);
+    await request(app.getHttpServer()).post('/api/titulos-propios/imagenes').expect(401);
   });
 
   it('las tareas programadas exigen el CRON_SECRET', async () => {
